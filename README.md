@@ -10,11 +10,16 @@ Domain concept map: [documentation/domain-concept-map.md](documentation/domain-c
 Open **http://localhost:8010/** after starting the app. It is a single page served by the same
 container and talks to the REST API:
 
-![Web UI](documentation/web-ui.png)
+![Equipment page](documentation/web-ui.png)
+![Availability search and 30-day schedule](documentation/web-ui-schedule.png)
 
-- **Equipment** – add, edit, remove and filter items; each card shows whether it is free today.
-- **Loans** – create, change and cancel loans; an overlapping loan is refused with the API's message.
-- **Availability** – search a date range and see a 30-day schedule of every item.
+- **Equipment** – add, edit, remove and search items; each card shows whether it is free today.
+- **Loans** – create, change and cancel loans; an overlapping loan is refused with a clear message in the form.
+- **Availability** – search a date range and see a 30-day schedule; loans that clash with the search turn red.
+
+Light theme, keyboard accessible (visible focus, dialogs trap focus and close with Escape), works from
+375 px phones to desktop, and respects the "reduce motion" system setting. No external fonts or
+libraries, so it also works offline inside the container.
 
 ## User stories
 - Add, update, remove and view equipment so that the available items are current.
