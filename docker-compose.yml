@@ -1,0 +1,9 @@
+services:
+  api:
+    build: .
+    ports:
+      - "${API_PORT:-8000}:8000"   # API_PORT=8010 docker compose up if 8000 is taken
+    volumes:
+      - lending-data:/data   # named volume -> data survives container restarts
+volumes:
+  lending-data:

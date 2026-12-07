@@ -1,0 +1,68 @@
+# Equipment Lending (CI & Delivery – Project 2)
+
+Backend for lending equipment: manage equipment, create/change/cancel loans, search equipment
+available in a date range, and reject overlapping loans. REST API (FastAPI) + command-line client,
+data stored in SQLite so it survives restarts.
+
+Domain concept map: [documentation/domain-concept-map.md](documentation/domain-concept-map.md)
+
+## User stories
+- Add, update, remove and view equipment so that the available items are current.
+- Create, view, change and cancel loans so that I can manage borrowed equipment.
+- Search for equipment available during a date range so that I can find an item to borrow.
+- The system prevents overlapping loans so that equipment is not loaned to two people for the same dates.
+
+## Start the application
+
+**Docker (recommended)**
+```bash
+docker compose up -d --build        # API on http://localhost:8000
+```
+If port 8000 is taken: `API_PORT=8010 docker compose up -d --build` and set `LENDING_API_URL=http://localhost:8010`.
+Data is kept in the `lending-data` volume (`docker compose down` keeps it; `down -v` deletes it).
+
+**Locally (Python 3.11+)**
+```bash
+pip install -r requirements.txt
+uvicorn app.main:app --reload       # DB file: data/lending.db (override with LENDING_DB)
+```
+
+API documentation (generated, try requests in the browser): http://localhost:8000/docs
+
+## Try the commands
+```bash
+python lending.py --help
+python lending.py equipment add --name "Canon EOS R6" --description "Camera"
+python lending.py equipment add --name "Tripod" --description "Aluminium"
+python lending.py equipment list
+python lending.py equipment update 1 --description "Camera + 24-105mm lens"
+python lending.py loan create --equipment 1 --from 2027-01-10 --to 2027-01-15 --borrower alice
+python lending.py loan create --equipment 1 --from 2027-01-14 --to 2027-01-20   # -> Error 409 (overlap)
+python lending.py equipment search --from 2027-01-12 --to 2027-01-13           # -> only the tripod
+python lending.py loan change 1 --to 2027-01-12
+python lending.py loan list
+python lending.py loan cancel 1
+python lending.py equipment remove 2
+```
+Inside Docker: `docker compose exec api python lending.py equipment list`.
+Point the CLI elsewhere with `LENDING_API_URL=http://host:port`.
+
+## REST API
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/equipment` | list equipment |
+| POST | `/equipment` | add (`name`, `description`) |
+| GET / PATCH / DELETE | `/equipment/{id}` | view / update / remove (409 if it has active or upcoming loans) |
+| GET | `/equipment/search?from=DATE&to=DATE` | equipment free for the whole range |
+| GET | `/loans` | list active loans (`?include_cancelled=true` for all) |
+| POST | `/loans` | create (`equipment_id`, `date_from`, `date_to`, `borrower`) – 409 on overlap |
+| GET / PATCH | `/loans/{id}` | view / change dates or borrower – 409 on overlap |
+| POST | `/loans/{id}/cancel` | cancel (kept as history, frees the dates) |
+
+Dates are ISO `YYYY-MM-DD`; ranges are inclusive (a loan ending on the 15th blocks the 15th).
+Errors: 404 unknown id, 409 business-rule conflict, 422 invalid input.
+
+## Tests
+```bash
+pytest -q
+```
