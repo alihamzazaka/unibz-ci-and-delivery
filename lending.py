@@ -14,7 +14,7 @@ Commands:
   loan cancel ID
   equipment search --from DATE --to DATE
 
-The API URL defaults to http://localhost:8000 (override with LENDING_API_URL).
+The API URL defaults to http://localhost:8010 (override with LENDING_API_URL).
 """
 import argparse
 import json
@@ -23,7 +23,7 @@ import sys
 
 import httpx
 
-API = os.getenv("LENDING_API_URL", "http://localhost:8000")
+API = os.getenv("LENDING_API_URL", "http://localhost:8010")
 
 
 def call(method, path, **kw):

@@ -22,8 +22,8 @@ docker compose logs -f api          # follow the logs (Ctrl+C to stop following)
 docker compose down                 # stop and remove the container (data is kept)
 docker compose down -v              # ... and also delete the data volume
 ```
-- API on http://localhost:8000, interactive docs on http://localhost:8000/docs.
-- Port 8000 taken? `API_PORT=8010 docker compose up -d --build` (PowerShell: `$env:API_PORT=8010` first).
+- API on http://localhost:8010, interactive docs on http://localhost:8010/docs.
+- Another host port? `API_PORT=9000 docker compose up -d` (PowerShell: `$env:API_PORT=9000` first).
 - Data lives in the named volume `lending-data`, so it survives `down`/`up` and image rebuilds.
 - The CLI is inside the image too: `docker compose exec api python lending.py equipment list`.
 - Details and how each Docker concept is used: [documentation/docker.md](documentation/docker.md).
@@ -34,7 +34,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload       # DB file: data/lending.db (override with LENDING_DB)
 ```
 
-API documentation (generated, try requests in the browser): http://localhost:8000/docs
+API documentation (generated, try requests in the browser): http://localhost:8010/docs
 
 ## Try the commands
 ```bash

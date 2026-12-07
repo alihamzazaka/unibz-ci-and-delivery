@@ -11,7 +11,7 @@
 ```bash
 docker compose up -d --build
 docker compose ps                       # wait for "(healthy)"
-curl http://localhost:8000/health       # {"status":"ok"}
+curl http://localhost:8010/health       # {"status":"ok"}
 docker compose exec api python lending.py equipment add --name Drill --description "18V"
 docker compose exec api python lending.py equipment list
 docker compose down                     # data stays in the volume
