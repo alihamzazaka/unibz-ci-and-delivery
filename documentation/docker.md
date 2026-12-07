@@ -27,7 +27,7 @@ docker compose up -d                    # ... and is still there
 | **Docker Compose** | `docker-compose.yml` describes the whole app; one command starts it |
 | **Image layers / build cache** | `requirements.txt` is copied and installed *before* the code, so editing code does not reinstall dependencies |
 | **Building / tagging** | `docker compose build` builds; `image: equipment-lending:latest` tags it |
-| **Publishing ports** | `ports: "${API_PORT:-8000}:8000"` maps host port to container port 8000 |
+| **Publishing ports** | `ports: "${API_PORT:-8010}:8000"` maps host port 8010 to container port 8000 |
 | **Overriding defaults** | `LENDING_DB` env var and `API_PORT` can be changed without editing files |
 | **Persisting data (volumes)** | SQLite file at `/data/lending.db` in the named volume `lending-data` |
 | **Multi-container apps** | One service today; Compose makes adding e.g. a PostgreSQL service a few lines |
