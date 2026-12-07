@@ -1,10 +1,20 @@
 # Equipment Lending (CI & Delivery – Project 2)
 
 Backend for lending equipment: manage equipment, create/change/cancel loans, search equipment
-available in a date range, and reject overlapping loans. REST API (FastAPI) + command-line client,
-data stored in SQLite so it survives restarts.
+available in a date range, and reject overlapping loans. REST API (FastAPI), web application and
+command-line client; data is stored in SQLite so it survives restarts.
 
 Domain concept map: [documentation/domain-concept-map.md](documentation/domain-concept-map.md)
+
+## Web application
+Open **http://localhost:8010/** after starting the app. It is a single page served by the same
+container and talks to the REST API:
+
+![Web UI](documentation/web-ui.png)
+
+- **Equipment** – add, edit, remove and filter items; each card shows whether it is free today.
+- **Loans** – create, change and cancel loans; an overlapping loan is refused with the API's message.
+- **Availability** – search a date range and see a 30-day schedule of every item.
 
 ## User stories
 - Add, update, remove and view equipment so that the available items are current.

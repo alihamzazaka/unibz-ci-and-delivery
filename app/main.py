@@ -3,7 +3,11 @@ from contextlib import asynccontextmanager
 from datetime import date
 from typing import Optional
 
+import os
+
 from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
 from . import db
@@ -92,6 +96,15 @@ app = FastAPI(
     description="Manage equipment and loans. Overlapping loans for the same item are rejected (409).",
     lifespan=lifespan,
 )
+
+
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+app.mount("/ui", StaticFiles(directory=STATIC_DIR, html=True), name="ui")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/ui/")
 
 
 @app.get("/health", tags=["meta"])

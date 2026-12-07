@@ -71,3 +71,8 @@ def test_data_persists_across_restart(client, tmp_path):
     from app import main
     with TestClient(main.app) as c2:  # new app lifecycle, same DB file
         assert c2.get("/equipment").json()[0]["name"] == "Projector"
+
+
+def test_web_ui_is_served(client):
+    r = client.get("/", follow_redirects=True)
+    assert r.status_code == 200 and "Equipment" in r.text and "text/html" in r.headers["content-type"]
