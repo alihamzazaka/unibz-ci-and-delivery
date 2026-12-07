@@ -14,12 +14,19 @@ Domain concept map: [documentation/domain-concept-map.md](documentation/domain-c
 
 ## Start the application
 
-**Docker (recommended)**
+**Docker (recommended)** – needs only Docker Desktop, no Python on the host
 ```bash
-docker compose up -d --build        # API on http://localhost:8000
+docker compose up -d --build        # build the image and start the container in the background
+docker compose ps                   # STATUS should become "(healthy)"
+docker compose logs -f api          # follow the logs (Ctrl+C to stop following)
+docker compose down                 # stop and remove the container (data is kept)
+docker compose down -v              # ... and also delete the data volume
 ```
-If port 8000 is taken: `API_PORT=8010 docker compose up -d --build` and set `LENDING_API_URL=http://localhost:8010`.
-Data is kept in the `lending-data` volume (`docker compose down` keeps it; `down -v` deletes it).
+- API on http://localhost:8000, interactive docs on http://localhost:8000/docs.
+- Port 8000 taken? `API_PORT=8010 docker compose up -d --build` (PowerShell: `$env:API_PORT=8010` first).
+- Data lives in the named volume `lending-data`, so it survives `down`/`up` and image rebuilds.
+- The CLI is inside the image too: `docker compose exec api python lending.py equipment list`.
+- Details and how each Docker concept is used: [documentation/docker.md](documentation/docker.md).
 
 **Locally (Python 3.11+)**
 ```bash

@@ -1,9 +1,14 @@
+# Start:  docker compose up -d --build      Stop:  docker compose down
+# API docs then at http://localhost:8000/docs
 services:
   api:
     build: .
+    image: equipment-lending:latest
     ports:
-      - "${API_PORT:-8000}:8000"   # API_PORT=8010 docker compose up if 8000 is taken
+      - "${API_PORT:-8000}:8000"   # host:container; if 8000 is taken: API_PORT=8010 docker compose up -d
     volumes:
-      - lending-data:/data   # named volume -> data survives container restarts
+      - lending-data:/data         # named volume: data survives `docker compose down` and rebuilds
+    restart: unless-stopped
+
 volumes:
   lending-data:
