@@ -1,0 +1,42 @@
+# Workflow 2: additional checks - lint (ruff) and test coverage (>= 80 %).
+name: Quality
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff==0.8.4
+      - name: Ruff
+        run: ruff check . --output-format=github
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt pytest-cov==6.0.0
+      - name: Tests with coverage
+        run: |
+          pytest --cov=app --cov-report=term --cov-report=xml --cov-report=html --cov-fail-under=80 | tee cov.txt
+          echo '### Coverage' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sed -n '/coverage:/,/TOTAL/p' cov.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: |
+            coverage.xml
+            htmlcov/

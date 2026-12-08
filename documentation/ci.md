@@ -1,5 +1,9 @@
 # Continuous Integration (Checkpoint 4)
 
+The same checks also exist as GitHub Actions workflows in
+[`.github/workflows/`](../.github/workflows/) (`build-test.yml`, `quality.yml`)
+for a GitHub mirror of the repository.
+
 CI runs on the university GitLab (`gitlab.inf.unibz.it`) on every push and
 every merge request. [`.gitlab-ci.yml`](../.gitlab-ci.yml) is the entry point
 and includes two pipeline definitions:

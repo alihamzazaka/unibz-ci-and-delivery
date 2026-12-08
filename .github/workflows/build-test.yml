@@ -1,0 +1,48 @@
+# Workflow 1: build the application and Docker image, run the unit tests.
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Build (compile and import)
+        run: |
+          python -m compileall -q app lending.py
+          python -c "import app.main"
+          python lending.py --help
+      - name: Unit tests
+        run: pytest -v --junitxml=report.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-report
+          path: report.xml
+      - name: Test summary
+        if: always()
+        uses: test-summary/action@v2
+        with:
+          paths: report.xml
+
+  docker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t equipment-lending:${{ github.sha }} .
+      - name: Smoke-test the container
+        run: |
+          docker run -d --name app -p 8000:8000 equipment-lending:${{ github.sha }}
+          for i in $(seq 1 20); do curl -fs http://localhost:8000/health && exit 0; sleep 1; done
+          docker logs app; exit 1
