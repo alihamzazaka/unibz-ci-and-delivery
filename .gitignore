@@ -3,3 +3,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 data/
+.cache/
+.coverage
+coverage.xml
+htmlcov/
+report.xml
+image.tar

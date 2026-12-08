@@ -85,6 +85,9 @@ Dates are ISO `YYYY-MM-DD`; ranges are inclusive (a loan ending on the 15th bloc
 Errors: 404 unknown id, 409 business-rule conflict, 422 invalid input.
 
 ## Tests
+
+CI (GitLab pipelines for build, tests, Docker image, lint and coverage) is described in [documentation/ci.md](documentation/ci.md).
+
 ```bash
 pytest -q
 ```

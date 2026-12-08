@@ -1,0 +1,27 @@
+# Entry point of the CI configuration. GitLab reads only this file, so the
+# two pipelines required by checkpoint 4 live in separate files and are
+# included here:
+#   ci/build-test.yml - build the app + Docker image, run the unit tests
+#   ci/quality.yml    - extra checks: lint (ruff) and test coverage
+
+# Run on every push and on every merge request, without duplicate pipelines
+# for a branch that already has an open merge request.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+stages:
+  - build
+  - test
+  - quality
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+include:
+  - local: ci/build-test.yml
+  - local: ci/quality.yml

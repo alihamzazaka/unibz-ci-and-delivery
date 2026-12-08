@@ -1,0 +1,9 @@
+# Lint configuration used by the CI "quality" pipeline.
+line-length = 120
+target-version = "py313"
+
+[lint]
+# pyflakes (F), pycodestyle errors/warnings (E, W)
+select = ["E4", "E7", "E9", "F", "W"]
+# the code base deliberately uses compact one-line statements
+ignore = ["E701", "E702", "E741"]

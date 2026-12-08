@@ -1,0 +1,53 @@
+# Pipeline 1: build the application and run its unit tests.
+
+.python:
+  image: python:3.13-slim
+  cache:
+    key: pip-$CI_COMMIT_REF_SLUG
+    paths: [.cache/pip]
+  before_script:
+    - python --version
+    - pip install -r requirements.txt
+
+# Install dependencies and make sure every module compiles and imports.
+build:app:
+  extends: .python
+  stage: build
+  script:
+    - python -m compileall -q app lending.py
+    - python -c "import app.main; print('app imports OK:', app.main.app.title)"
+    - python lending.py --help
+
+# Build the production Docker image from the Dockerfile.
+# Kaniko builds without a Docker daemon, so no privileged runner is needed.
+build:docker-image:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context "$CI_PROJECT_DIR"
+      --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "equipment-lending:$CI_COMMIT_SHORT_SHA"
+      --no-push
+      --tar-path image.tar
+    - ls -lh image.tar
+  artifacts:
+    name: docker-image-$CI_COMMIT_SHORT_SHA
+    paths: [image.tar]
+    expire_in: 1 day
+
+# Run the unit tests; results appear in the pipeline's "Tests" tab.
+test:unit:
+  extends: .python
+  stage: test
+  needs: [build:app]
+  script:
+    - pytest -v --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+    paths: [report.xml]
+    expire_in: 1 week
