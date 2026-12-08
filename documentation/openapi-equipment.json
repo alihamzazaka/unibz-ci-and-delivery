@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Equipment Lending - Equipment service",
-    "description": "Manage the equipment that can be lent and search what is available in a date range.\n\n* Reached through the gateway under `/api` (e.g. `GET /api/equipment`).\n* Dates are ISO `YYYY-MM-DD`; loan ranges are inclusive (a loan ending on the 15th blocks the 15th).\n* Errors return JSON `{\"detail\": \"...\"}`: **404** unknown id, **409** business-rule conflict, **422** invalid input.",
-    "version": "2.0.0"
+    "description": "Manage the equipment that can be lent and search what is available in a date range.\n\n* Reached through the gateway under `/api` (e.g. `GET /api/equipment`).\n* Dates are ISO `YYYY-MM-DD`; ranges are inclusive.\n* Errors return JSON `{\"detail\": \"...\"}`: **404** unknown id, **409** business-rule conflict, **422** invalid input, **503** the loan-service could not be asked (nothing was changed).",
+    "version": "3.0.0"
   },
   "servers": [
     {
@@ -75,6 +75,7 @@
           "equipment"
         ],
         "summary": "Equipment available for the whole date range",
+        "description": "Uses this service's copy of the booked dates (updated by loan events through RabbitMQ), so it keeps working while the loan-service is down; a loan made a moment ago may not be included yet.",
         "operationId": "search_equipment_equipment_search_get",
         "parameters": [
           {
@@ -254,6 +255,7 @@
           "equipment"
         ],
         "summary": "Remove equipment",
+        "description": "Asks the loan-service directly whether the item has active or upcoming loans; if not, its loan history is removed there and the item here.",
         "operationId": "remove_equipment_equipment__eid__delete",
         "parameters": [
           {
@@ -294,6 +296,19 @@
               "application/json": {
                 "example": {
                   "detail": "Equipment 1 has 1 active/upcoming loan(s); cancel them first"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The loan-service could not be asked; nothing was removed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "The loan service is unavailable, so it is unknown whether equipment 1 has loans. Nothing was removed; try again later."
                 },
                 "schema": {
                   "$ref": "#/components/schemas/Error"
@@ -426,7 +441,7 @@
           "detail"
         ],
         "title": "Error",
-        "description": "Body of every 404/409 error (and of 422 errors raised by business checks)."
+        "description": "Body of every 404/409/503 error (and of 422 errors raised by business checks)."
       },
       "HTTPValidationError": {
         "properties": {

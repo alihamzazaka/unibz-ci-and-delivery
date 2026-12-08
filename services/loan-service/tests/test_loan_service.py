@@ -1,0 +1,207 @@
+"""Unit tests of the loan-service on its own: the equipment-service is replaced by a stub,
+so this service can be built and tested without the other one (cd services/loan-service && pytest)."""
+import json
+import sqlite3
+
+import socket
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from loan_service import equipment_client, events, main
+from loan_service.db import store
+
+
+class EquipmentServiceStub:
+    """Pretends to be the equipment-service: knows items 1 and 2, can be down or time out once."""
+
+    def __init__(self):
+        self.items = {1, 2}
+        self.down = False
+        self.gone = False
+        self.timeouts = 0          # how many calls should time out before it answers
+        self.calls = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request)
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
+        if self.gone:                                       # container stopped: the name does not resolve
+            try:
+                raise socket.gaierror(-5, "No address associated with hostname")
+            except socket.gaierror as exc:
+                raise httpx.ConnectError("name resolution failed", request=request) from exc
+        if self.timeouts:
+            self.timeouts -= 1
+            raise httpx.ReadTimeout("timed out", request=request)
+        eid = int(request.url.path.rsplit("/", 1)[1])
+        if eid in self.items:
+            return httpx.Response(200, json={"id": eid, "name": f"Item {eid}", "description": ""})
+        return httpx.Response(404, json={"detail": f"Equipment {eid} not found"})
+
+
+@pytest.fixture
+def equipment(monkeypatch):
+    stub = EquipmentServiceStub()
+    monkeypatch.setattr(equipment_client, "client", httpx.Client(
+        base_url="http://equipment-service:8000", transport=httpx.MockTransport(stub.handle)))
+    return stub
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, equipment):
+    monkeypatch.delenv("RABBITMQ_URL", raising=False)
+    monkeypatch.setattr(store, "path", str(tmp_path / "loans.db"))
+    with TestClient(main.app) as c:
+        yield c
+
+
+def loan(c, eid, f, t, **kw):
+    return c.post("/loans", json={"equipment_id": eid, "date_from": f, "date_to": t}, **kw)
+
+
+def outbox():
+    with sqlite3.connect(store.path) as conn:
+        return [(key, json.loads(body)) for key, body in conn.execute("SELECT routing_key, body FROM outbox ORDER BY id")]
+
+
+def test_overlap_rejected_and_adjacent_allowed(client):
+    assert loan(client, 1, "2030-01-10", "2030-01-15").status_code == 201
+    assert loan(client, 1, "2030-01-15", "2030-01-20").status_code == 409   # shares the 15th
+    assert loan(client, 1, "2030-01-01", "2030-01-31").status_code == 409   # encloses
+    assert loan(client, 1, "2030-01-16", "2030-01-20").status_code == 201   # next day is fine
+    assert loan(client, 2, "2030-01-10", "2030-01-15").status_code == 201   # other item is independent
+
+
+def test_change_and_cancel(client):
+    a = loan(client, 1, "2030-02-01", "2030-02-05").json()["id"]
+    b = loan(client, 1, "2030-02-10", "2030-02-12").json()["id"]
+    assert client.patch(f"/loans/{b}", json={"date_from": "2030-02-04"}).status_code == 409
+    assert client.patch(f"/loans/{a}", json={"date_to": "2030-02-06"}).status_code == 200  # own range ignored
+    assert client.post(f"/loans/{a}/cancel").json()["status"] == "cancelled"
+    assert client.patch(f"/loans/{b}", json={"date_from": "2030-02-04"}).status_code == 200
+    assert [x["id"] for x in client.get("/loans").json()] == [b]
+
+
+def test_cancel_frees_dates_and_cancelled_loan_is_locked(client):
+    lid = loan(client, 1, "2030-04-01", "2030-04-05").json()["id"]
+    assert loan(client, 1, "2030-04-03", "2030-04-04").status_code == 409
+    client.post(f"/loans/{lid}/cancel")
+    assert loan(client, 1, "2030-04-03", "2030-04-04").status_code == 201   # dates are free again
+    assert client.patch(f"/loans/{lid}", json={"borrower": "bob"}).status_code == 409   # cancelled
+    assert len(client.get("/loans", params={"include_cancelled": True}).json()) == 2
+
+
+def test_input_rules(client):
+    lid = loan(client, 1, "2030-05-01", "2030-05-05").json()["id"]
+    assert loan(client, 1, "2030-05-10", "2030-05-01").status_code == 422                  # end before start
+    assert client.patch(f"/loans/{lid}", json={"date_to": "2030-04-30"}).status_code == 422
+    r = client.get("/loans/999")
+    assert r.status_code == 404 and r.json() == {"detail": "Loan 999 not found"}
+
+
+# ---------- direct communication with the equipment-service ----------
+
+def test_unknown_equipment_is_rejected(client, equipment):
+    r = loan(client, 7, "2030-01-01", "2030-01-02", headers={"X-Request-ID": "req-42"})
+    assert r.status_code == 404 and r.json() == {"detail": "Equipment 7 not found"}
+    assert equipment.calls[0].url.path == "/equipment/7"
+    assert equipment.calls[0].headers["X-Request-ID"] == "req-42"    # the request id travels along
+    assert client.get("/loans").json() == [] and outbox() == []
+
+
+def test_equipment_service_down_gives_503_and_saves_nothing(client, equipment):
+    equipment.down = True
+    r = loan(client, 1, "2030-01-01", "2030-01-02")
+    assert r.status_code == 503 and "equipment service is unavailable" in r.json()["detail"]
+    assert len(equipment.calls) == 2                       # tried once more before giving up
+    assert client.get("/loans").json() == [] and outbox() == []
+    equipment.down = False
+    assert loan(client, 1, "2030-01-01", "2030-01-02").status_code == 201   # works again when it is back
+
+
+def test_a_stopped_equipment_service_is_not_asked_twice(client, equipment):
+    equipment.gone = True
+    assert loan(client, 1, "2030-01-01", "2030-01-02").status_code == 503
+    assert len(equipment.calls) == 1
+
+
+def test_a_timeout_is_retried_once(client, equipment):
+    equipment.timeouts = 1
+    assert loan(client, 1, "2030-01-01", "2030-01-02").status_code == 201
+    assert len(equipment.calls) == 2
+
+
+def test_rest_of_the_api_works_without_the_equipment_service(client, equipment):
+    lid = loan(client, 1, "2030-01-01", "2030-01-05").json()["id"]
+    equipment.down = True
+    calls = len(equipment.calls)
+    assert client.get("/loans").status_code == 200
+    assert client.patch(f"/loans/{lid}", json={"date_to": "2030-01-06"}).status_code == 200
+    assert client.post(f"/loans/{lid}/cancel").status_code == 200
+    assert len(equipment.calls) == calls                   # only creating a loan needs it
+
+
+# ---------- asynchronous communication: loan events in the outbox ----------
+
+def test_every_change_is_published_with_a_growing_version(client):
+    lid = loan(client, 1, "2030-01-01", "2030-01-05").json()["id"]
+    client.patch(f"/loans/{lid}", json={"date_to": "2030-01-06"})
+    client.post(f"/loans/{lid}/cancel")
+    client.post(f"/loans/{lid}/cancel")                     # already cancelled: no new event
+    assert [(k, e["version"], e["status"]) for k, e in outbox()] == [
+        ("loan.created", 1, "active"), ("loan.changed", 2, "active"), ("loan.cancelled", 3, "cancelled")]
+    assert outbox()[1][1]["date_to"] == "2030-01-06"
+
+
+def test_outbox_keeps_events_until_the_broker_takes_them(client):
+    loan(client, 1, "2030-01-01", "2030-01-02")
+
+    def broker_down(key, body):
+        raise ConnectionError("broker down")
+
+    with pytest.raises(ConnectionError):
+        events.drain_outbox(store, broker_down)
+    assert events.pending(store) == 1                       # not lost
+    sent = []
+    assert events.drain_outbox(store, lambda key, body: sent.append(key)) == 1
+    assert sent == ["loan.created"] and events.pending(store) == 0
+
+
+# ---------- internal API used by the equipment-service ----------
+
+def test_release_equipment_refuses_while_it_has_active_loans(client):
+    lid = loan(client, 1, "2999-01-01", "2999-01-05").json()["id"]
+    r = client.delete("/internal/equipment/1/loans")
+    assert r.status_code == 409 and "1 active/upcoming loan(s)" in r.json()["detail"]
+    client.post(f"/loans/{lid}/cancel")
+    loan(client, 2, "2999-01-01", "2999-01-05")             # other item untouched
+    assert client.delete("/internal/equipment/1/loans").json() == {"equipment_id": 1, "deleted_loans": 1}
+    assert client.get(f"/loans/{lid}").status_code == 404   # history removed
+    assert outbox()[-1] == ("loan.deleted", {"id": lid, "equipment_id": 1, "borrower": "", "date_from": "2999-01-01",
+                                             "date_to": "2999-01-05", "status": "deleted", "version": 3})
+    assert client.delete("/internal/equipment/1/loans").json()["deleted_loans"] == 0   # idempotent
+    assert len(client.get("/loans").json()) == 1
+
+
+def test_past_loans_do_not_block_removal(client):
+    loan(client, 1, "2000-01-01", "2000-01-02")
+    assert client.delete("/internal/equipment/1/loans").json()["deleted_loans"] == 1
+
+
+def test_internal_api_is_not_part_of_the_public_contract(client):
+    paths = client.get("/api/openapi/loans.json").json()["paths"]
+    assert not [p for p in paths if p.startswith("/internal")]
+
+
+def test_health_and_service_header(client):
+    assert client.get("/health").json() == {"status": "ok", "service": "loan-service",
+                                             "broker": "disabled", "outbox_pending": 0}
+    assert client.get("/loans").headers["X-Service"] == "loan-service"
+
+
+def test_data_persists_across_restart(client):
+    loan(client, 1, "2030-01-01", "2030-01-02")
+    with TestClient(main.app) as c2:                       # new app lifecycle, same database file
+        assert len(c2.get("/loans").json()) == 1

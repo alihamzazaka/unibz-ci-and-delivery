@@ -1,0 +1,6 @@
+# loan-service runtime dependencies (installed in its Docker image)
+fastapi==0.165.2
+starlette==1.10.0
+uvicorn[standard]==0.56.0
+httpx==0.29.0
+pika==1.5.1

@@ -3,14 +3,13 @@
 # RabbitMQ management UI (queues, messages):       http://localhost:15672/  (lending / lending)
 #
 #   browser --> gateway :8010 --+--> frontend           (web page)
-#                               +--> equipment-service  /api/equipment   -- own DB: volume equipment-data
-#                               +--> loan-service       /api/loans       -- own DB: volume loan-data
-#   equipment-service <--events--> rabbitmq <--events--> loan-service
-#   each service keeps a local copy of the other's data it needs (see documentation/architecture.md)
+#                               +--> equipment-service  /api/equipment   -- own image, own DB: volume equipment-data
+#                               +--> loan-service       /api/loans       -- own image, own DB: volume loan-data
+#   loan-service --loan events (frequent)--> rabbitmq --> equipment-service   (keeps booking_copy for the search)
+#   loan-service <--direct HTTP (rare)-->  equipment-service                  (does the item exist? / release its loans)
+#   the services do not wait for each other: each one starts, and keeps running, when the other is down
 x-backend: &backend
-  build: .
-  image: equipment-lending-backend:latest   # both services run from the same image
-  environment:
+  environment: &backend-env
     RABBITMQ_URL: amqp://${RABBITMQ_USER:-lending}:${RABBITMQ_PASSWORD:-lending}@rabbitmq:5672/%2F
   depends_on:
     rabbitmq:
@@ -39,15 +38,23 @@ services:
 
   equipment-service:
     <<: *backend
-    command: ["app.equipment_service:app", "--host", "0.0.0.0", "--port", "8000"]
+    build: ./services/equipment-service
+    image: equipment-lending-equipment-service:latest
+    environment:
+      <<: *backend-env
+      LOAN_SERVICE_URL: http://loan-service:8000            # direct calls, only when an item is removed
     volumes:
       - equipment-data:/data       # equipment.db: equipment + booking_copy
 
   loan-service:
     <<: *backend
-    command: ["app.loan_service:app", "--host", "0.0.0.0", "--port", "8000"]
+    build: ./services/loan-service
+    image: equipment-lending-loan-service:latest
+    environment:
+      <<: *backend-env
+      EQUIPMENT_SERVICE_URL: http://equipment-service:8000  # direct calls, only when a loan is created
     volumes:
-      - loan-data:/data            # loans.db: loan + equipment_copy
+      - loan-data:/data            # loans.db: loan + outbox
 
   rabbitmq:
     image: rabbitmq:4-management-alpine

@@ -20,18 +20,28 @@ quality:lint:
     expire_in: 1 week
 
 # Measure test coverage and fail if it drops below 80 %.
-# The percentage shows on the job/pipeline and in merge requests.
+# The percentage shows on the job/pipeline and in merge requests. With a real RabbitMQ,
+# so the event publisher and consumer are measured too.
 quality:coverage:
   stage: quality
   image: python:3.13-slim
   needs: []
+  services:
+    - name: rabbitmq:4-alpine
+      alias: rabbitmq
+      docker:
+        user: rabbitmq
+  variables:
+    RABBITMQ_DEFAULT_USER: lending
+    RABBITMQ_DEFAULT_PASS: lending
+    RABBITMQ_URL: amqp://lending:lending@rabbitmq:5672/%2F
   cache:
     key: pip-$CI_COMMIT_REF_SLUG
     paths: [.cache/pip]
   before_script:
     - pip install -r requirements-dev.txt
   script:
-    - pytest --cov=app --cov-report=term --cov-report=xml:coverage.xml --cov-report=html:htmlcov --cov-fail-under=80
+    - pytest --cov=equipment_service --cov=loan_service --cov-report=term --cov-report=xml:coverage.xml --cov-report=html:htmlcov --cov-fail-under=80
   coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%/'
   artifacts:
     when: always

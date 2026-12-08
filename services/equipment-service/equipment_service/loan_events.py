@@ -1,0 +1,110 @@
+"""Asynchronous communication: loan.* events from the loan-service, through RabbitMQ.
+
+Loans change often (created, changed, cancelled many times a day), and the availability
+search needs them on every request. Instead of asking the loan-service each time, this
+service keeps booking_copy, a local copy of the booked dates, updated by events:
+
+  exchange lending.events (topic) --loan.*--> queue equipment-service.events --> apply()
+
+* The queue is durable and messages are persistent: while this service is down the
+  events wait in RabbitMQ, and are processed when it is back.
+* A message is acknowledged only after booking_copy was committed (at-least-once).
+* apply() is idempotent: each event carries the loan's version; an event that is not
+  newer than the stored row (a duplicate or a late one) changes nothing.
+* A message that cannot be processed goes to the queue lending.dead-letter.
+* If RabbitMQ is unreachable the API keeps working (the search may be slightly out of
+  date) and the consumer reconnects with back-off.
+"""
+import json
+import logging
+import os
+import threading
+
+from .db import Database
+
+EXCHANGE = "lending.events"
+DEAD_LETTER = "lending.dead-letter"
+QUEUE_PREFIX = ""                 # tests use their own queues
+BINDING = "loan.*"
+log = logging.getLogger("uvicorn.error")
+logging.getLogger("pika").setLevel(logging.CRITICAL)   # one warning per retry below is enough
+
+
+def apply(store: Database, loan: dict) -> None:
+    """Upsert one loan event into booking_copy, unless we already have this or a newer version."""
+    with store.transaction() as conn:
+        conn.execute(
+            """INSERT INTO booking_copy (loan_id, equipment_id, date_from, date_to, status, version)
+               VALUES (:id, :equipment_id, :date_from, :date_to, :status, :version)
+               ON CONFLICT (loan_id) DO UPDATE SET equipment_id = excluded.equipment_id,
+                 date_from = excluded.date_from, date_to = excluded.date_to,
+                 status = excluded.status, version = excluded.version
+               WHERE excluded.version > booking_copy.version""", loan)
+
+
+class Consumer(threading.Thread):
+    def __init__(self, url: str, store: Database):
+        super().__init__(name="loan-events-consumer", daemon=True)
+        self.url, self.store = url, store
+        self.stopping = threading.Event()
+        self.connected = False
+
+    def stop(self) -> None:
+        self.stopping.set()
+        self.join(timeout=5)
+
+    def run(self) -> None:
+        delay = 1.0
+        while not self.stopping.is_set():
+            try:
+                self._session()
+                delay = 1.0
+            except Exception as exc:   # broker down or connection lost: retry with back-off
+                self.connected = False
+                log.warning("equipment-service: message broker unavailable (%s); retrying in %.0fs",
+                            type(exc).__name__, delay)
+                self.stopping.wait(delay)
+                delay = min(delay * 2, 10)
+
+    def _session(self) -> None:
+        import pika
+
+        conn = pika.BlockingConnection(pika.URLParameters(self.url))
+        queue = f"{QUEUE_PREFIX}equipment-service.events"
+        try:
+            ch = conn.channel()
+            ch.exchange_declare(EXCHANGE, "topic", durable=True)
+            ch.exchange_declare(DEAD_LETTER, "fanout", durable=True)
+            ch.queue_declare(DEAD_LETTER, durable=True)
+            ch.queue_bind(DEAD_LETTER, DEAD_LETTER)
+            ch.queue_declare(queue, durable=True, arguments={"x-dead-letter-exchange": DEAD_LETTER})
+            ch.queue_bind(queue, EXCHANGE, BINDING)
+            ch.basic_qos(prefetch_count=20)
+            ch.basic_consume(queue, self._on_message)
+            self.connected = True
+            log.info("equipment-service: connected to the message broker, consuming %s", queue)
+            while not self.stopping.is_set():
+                conn.process_data_events(time_limit=0.5)
+        finally:
+            self.connected = False
+            if conn.is_open:
+                conn.close()
+
+    def _on_message(self, ch, method, _props, body) -> None:
+        try:
+            apply(self.store, json.loads(body))
+        except Exception:
+            log.exception("equipment-service: could not process %s; moved to %s", method.routing_key, DEAD_LETTER)
+            ch.basic_nack(method.delivery_tag, requeue=False)
+        else:
+            ch.basic_ack(method.delivery_tag)
+
+
+def start_consumer(store: Database) -> Consumer | None:
+    """Start consuming if RABBITMQ_URL is set (it is in Docker Compose; unit tests run without it)."""
+    url = os.getenv("RABBITMQ_URL")
+    if not url:
+        return None
+    consumer = Consumer(url, store)
+    consumer.start()
+    return consumer

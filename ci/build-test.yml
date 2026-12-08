@@ -1,4 +1,6 @@
-# Pipeline 1: build the application and run its unit tests.
+# Pipeline 1: build the application and run its tests.
+# Each microservice is built and tested on its own, from its own folder,
+# with only its own dependencies (services/<name>/requirements.txt).
 
 .python:
   image: python:3.13-slim
@@ -9,16 +11,18 @@
     - python --version
     - pip install -r requirements-dev.txt
 
-# Install dependencies and make sure every module compiles and imports.
+# Make sure every module of both services and the CLI compiles and imports.
 build:app:
   extends: .python
   stage: build
   script:
-    - python -m compileall -q app lending.py
-    - python -c "from app import equipment_service as e, loan_service as l, messaging, migrate; print(e.app.title); print(l.app.title)"
+    - python -m compileall -q services lending.py
+    - python -c "from equipment_service.main import app as e; from loan_service.main import app as l; print(e.title); print(l.title)"
     - python lending.py --help
+  variables:
+    PYTHONPATH: services/equipment-service:services/loan-service
 
-# Build the three production Docker images (backend, frontend, gateway).
+# Build the production Docker images: one per microservice, plus frontend and gateway.
 # Kaniko builds without a Docker daemon, so no privileged runner is needed.
 build:docker-image:
   stage: build
@@ -27,16 +31,15 @@ build:docker-image:
     entrypoint: [""]
   parallel:
     matrix:
-      - IMAGE: backend
-        CONTEXT: "."
-      - IMAGE: frontend
-        CONTEXT: frontend
-      - IMAGE: gateway
-        CONTEXT: gateway
+      - IMAGE: [equipment-service, loan-service]
+        CONTEXT_DIR: services
+      - IMAGE: [frontend, gateway]
+        CONTEXT_DIR: "."
   script:
+    - CONTEXT="$CI_PROJECT_DIR/$CONTEXT_DIR/$IMAGE"
     - /kaniko/executor
-      --context "$CI_PROJECT_DIR/$CONTEXT"
-      --dockerfile "$CI_PROJECT_DIR/$CONTEXT/Dockerfile"
+      --context "$CONTEXT"
+      --dockerfile "$CONTEXT/Dockerfile"
       --destination "equipment-lending-$IMAGE:$CI_COMMIT_SHORT_SHA"
       --no-push
       --tar-path "image-$IMAGE.tar"
@@ -55,8 +58,43 @@ test:nginx-config:
     - cp gateway/default.conf /etc/nginx/conf.d/default.conf && nginx -t
     - cp frontend/default.conf /etc/nginx/conf.d/default.conf && nginx -t
 
-# Run the tests that need a real message broker: both services exchange events
-# through RabbitMQ (started as a CI service container) and update their copies.
+# Unit tests of one service, run inside its folder with only its own dependencies;
+# the other service is replaced by a stub. Results appear in the pipeline's "Tests" tab.
+test:service:
+  image: python:3.13-slim
+  stage: test
+  needs: []
+  cache:
+    key: pip-$CI_COMMIT_REF_SLUG
+    paths: [.cache/pip]
+  parallel:
+    matrix:
+      - SERVICE: [equipment-service, loan-service]
+  script:
+    - cd services/$SERVICE
+    - pip install -r requirements.txt pytest==9.2.0
+    - pytest -v --junitxml=$CI_PROJECT_DIR/report-$SERVICE.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report-$SERVICE.xml
+    expire_in: 1 week
+
+# Both services together (in-process): direct calls, event delivery, failure cases,
+# and project-level checks (gateway routes, OpenAPI files, separate Dockerfiles).
+test:system:
+  extends: .python
+  stage: test
+  needs: [build:app]
+  script:
+    - pytest -v tests --junitxml=report-system.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report-system.xml
+    expire_in: 1 week
+
+# Loan events through a real RabbitMQ (started as a CI service container).
 test:messaging:
   extends: .python
   stage: test
@@ -71,23 +109,9 @@ test:messaging:
     RABBITMQ_DEFAULT_PASS: lending
     RABBITMQ_URL: amqp://lending:lending@rabbitmq:5672/%2F
   script:
-    - pytest -v tests/test_messaging.py --junitxml=report-messaging.xml
+    - pytest -v tests/test_rabbitmq.py --junitxml=report-messaging.xml
   artifacts:
     when: always
     reports:
       junit: report-messaging.xml
-    expire_in: 1 week
-
-# Run the unit tests; results appear in the pipeline's "Tests" tab.
-test:unit:
-  extends: .python
-  stage: test
-  needs: [build:app]
-  script:
-    - pytest -v --junitxml=report.xml
-  artifacts:
-    when: always
-    reports:
-      junit: report.xml
-    paths: [report.xml]
     expire_in: 1 week

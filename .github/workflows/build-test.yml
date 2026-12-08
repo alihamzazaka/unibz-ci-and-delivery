@@ -1,4 +1,4 @@
-# Workflow 1: build the application and Docker image, run the unit tests.
+# Workflow 1: build and test each microservice on its own, then the whole system.
 name: Build and test
 
 on:
@@ -6,9 +6,38 @@ on:
   pull_request:
 
 jobs:
-  build-test:
+  # each microservice on its own: its own folder, only its own dependencies,
+  # the other service replaced by a stub in the tests
+  service:
     runs-on: ubuntu-latest
-    # real message broker for the tests in tests/test_messaging.py
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [equipment-service, loan-service]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install this service's dependencies only
+        run: pip install -r requirements.txt pytest==9.2.0
+      - name: Unit tests
+        run: pytest -v --junitxml=report.xml
+      - name: Test summary
+        if: always()
+        uses: test-summary/action@v2
+        with:
+          paths: services/${{ matrix.service }}/report.xml
+      - name: Build this service's Docker image
+        run: docker build -t equipment-lending-${{ matrix.service }} .
+
+  system:
+    runs-on: ubuntu-latest
+    # real message broker for tests/test_rabbitmq.py
     services:
       rabbitmq:
         image: rabbitmq:4-alpine
@@ -18,7 +47,7 @@ jobs:
         ports: ["5672:5672"]
         options: >-
           --user rabbitmq
-          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
           --health-interval 5s --health-timeout 10s --health-retries 20
     env:
       RABBITMQ_URL: amqp://lending:lending@localhost:5672/%2F
@@ -31,11 +60,13 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
       - name: Build (compile and import)
+        env:
+          PYTHONPATH: services/equipment-service:services/loan-service
         run: |
-          python -m compileall -q app lending.py
-          python -c "from app import equipment_service, loan_service, messaging, migrate"
+          python -m compileall -q services lending.py
+          python -c "from equipment_service.main import app as e; from loan_service.main import app as l; print(e.title, l.title)"
           python lending.py --help
-      - name: Unit tests
+      - name: All tests (both services, system tests, real RabbitMQ)
         run: pytest -v --junitxml=report.xml
       - name: Upload test report
         if: always()

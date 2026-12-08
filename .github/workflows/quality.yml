@@ -19,6 +19,20 @@ jobs:
 
   coverage:
     runs-on: ubuntu-latest
+    # real RabbitMQ, so the event publisher and consumer are measured too
+    services:
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: lending
+          RABBITMQ_DEFAULT_PASS: lending
+        ports: ["5672:5672"]
+        options: >-
+          --user rabbitmq
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s --health-timeout 10s --health-retries 20
+    env:
+      RABBITMQ_URL: amqp://lending:lending@localhost:5672/%2F
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -30,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          pytest --cov=app --cov-report=term --cov-report=xml --cov-report=html --cov-fail-under=80 | tee cov.txt
+          pytest --cov=equipment_service --cov=loan_service --cov-report=term --cov-report=xml --cov-report=html --cov-fail-under=80 | tee cov.txt
           echo '### Coverage' >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           sed -n '/coverage:/,/TOTAL/p' cov.txt >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,63 @@
+"""The equipment-service's own SQLite database (equipment.db). No other service opens this file.
+
+Tables:
+  equipment     - owned by this service
+  booking_copy  - read-only copy of the loan-service's booked dates, kept up to date by
+                  loan.* events from RabbitMQ (see loan_events.py); used by the search
+"""
+import os
+import sqlite3
+from contextlib import contextmanager
+
+DATA_DIR = os.getenv("LENDING_DATA_DIR", os.path.join(os.path.dirname(__file__), "..", "data"))
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS equipment (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS booking_copy (
+    loan_id      INTEGER PRIMARY KEY,
+    equipment_id INTEGER NOT NULL,
+    date_from    TEXT NOT NULL,
+    date_to      TEXT NOT NULL,
+    status       TEXT NOT NULL,           -- active, cancelled or deleted
+    version      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS booking_copy_equipment ON booking_copy (equipment_id, status);
+"""
+
+
+class Database:
+    def __init__(self, path: str):
+        self.path = path
+
+    def init(self) -> None:
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        with self.connect() as conn:
+            conn.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self):
+        # autocommit unless a transaction is opened; timeout: the API and the event consumer write in parallel
+        conn = sqlite3.connect(self.path, isolation_level=None, timeout=10)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def transaction(self):
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
+
+store = Database(os.path.join(DATA_DIR, "equipment.db"))

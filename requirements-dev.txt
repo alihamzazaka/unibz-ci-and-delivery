@@ -1,5 +1,7 @@
-# Test and CI tooling (not shipped in the Docker image)
--r requirements.txt
+# Everything needed to run all tests and checks from the project root
+-r services/equipment-service/requirements.txt
+-r services/loan-service/requirements.txt
 pytest==9.2.0
 pytest-cov==7.1.0
+pyyaml==6.0.4
 ruff==0.17.6

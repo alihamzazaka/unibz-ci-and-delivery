@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Equipment Lending - Loan service",
-    "description": "Create, change and cancel loans. Overlapping active loans for the same item are rejected (409).\n\n* Reached through the gateway under `/api` (e.g. `GET /api/equipment`).\n* Dates are ISO `YYYY-MM-DD`; loan ranges are inclusive (a loan ending on the 15th blocks the 15th).\n* Errors return JSON `{\"detail\": \"...\"}`: **404** unknown id, **409** business-rule conflict, **422** invalid input.",
-    "version": "2.0.0"
+    "description": "Create, change and cancel loans. Overlapping active loans for the same item are rejected (409).\n\n* Reached through the gateway under `/api` (e.g. `GET /api/loans`).\n* Dates are ISO `YYYY-MM-DD`; loan ranges are inclusive (a loan ending on the 15th blocks the 15th).\n* Errors return JSON `{\"detail\": \"...\"}`: **404** unknown id, **409** business-rule conflict, **422** invalid input, **503** the equipment-service could not be asked (nothing was changed).",
+    "version": "3.0.0"
   },
   "servers": [
     {
@@ -65,6 +65,7 @@
           "loans"
         ],
         "summary": "Create a loan",
+        "description": "Asks the equipment-service directly whether the item exists, then checks the no-overlap rule and saves the loan together with its `loan.created` event.",
         "operationId": "create_loan_loans_post",
         "requestBody": {
           "required": true,
@@ -115,6 +116,19 @@
           },
           "422": {
             "description": "Invalid input: missing/ill-typed field, bad date, or end date before start date"
+          },
+          "503": {
+            "description": "The equipment-service could not be asked; the loan was not created",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "The equipment service is unavailable, so equipment 1 cannot be checked. The loan was not created; try again later."
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -329,7 +343,7 @@
           "detail"
         ],
         "title": "Error",
-        "description": "Body of every 404/409 error (and of 422 errors raised by business checks)."
+        "description": "Body of every 404/409/503 error (and of 422 errors raised by business checks)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -390,21 +404,6 @@
             "examples": [
               "active"
             ]
-          },
-          "equipment_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Equipment Name",
-            "description": "From the loan-service's own copy of the equipment (kept up to date by events)",
-            "examples": [
-              "Canon EOS R6"
-            ]
           }
         },
         "type": "object",
@@ -422,7 +421,6 @@
             "date_from": "2027-01-10",
             "date_to": "2027-01-15",
             "equipment_id": 1,
-            "equipment_name": "Canon EOS R6",
             "id": 1,
             "status": "active"
           }

@@ -10,7 +10,7 @@ and includes two pipeline definitions:
 
 | File | Jobs | Purpose |
 |------|------|---------|
-| [`ci/build-test.yml`](../ci/build-test.yml) | `build:app`, `build:docker-image` (×3: backend, frontend, gateway), `test:unit`, `test:messaging`, `test:nginx-config` | install and import both services, build the three Docker images (Kaniko, no daemon needed), run the pytest unit tests, run the messaging tests against a real RabbitMQ service container, check the nginx configs |
+| [`ci/build-test.yml`](../ci/build-test.yml) | `build:app`, `build:docker-image` (×4: equipment-service, loan-service, frontend, gateway), `test:service` (×2: equipment-service, loan-service), `test:system`, `test:messaging`, `test:nginx-config` | install and import both services, build one Docker image per service (Kaniko, no daemon needed), test **each service on its own** (inside its folder, only its own dependencies, the other service stubbed), test both together, run the messaging test against a real RabbitMQ service container, check the nginx configs |
 | [`ci/quality.yml`](../ci/quality.yml) | `quality:lint`, `quality:coverage` | ruff static analysis ([`ruff.toml`](../ruff.toml)), test coverage with an 80 % minimum |
 
 Where the results show up in GitLab:
@@ -20,19 +20,21 @@ Where the results show up in GitLab:
   the HTML report is downloadable from the job artifacts (`htmlcov/`).
 - Lint findings in the merge request Code Quality widget and job log.
 - The built images are kept for a day as `image-<name>.tar` artifacts
-  (`docker load -i image-backend.tar`).
-- GitHub Actions also starts the whole stack (including RabbitMQ) with Docker Compose and runs
-  [`ci/smoke-test.sh`](../ci/smoke-test.sh) through the gateway; its unit-test job runs with a
-  RabbitMQ service container, so the real-broker test runs there too.
+  (`docker load -i image-loan-service.tar`).
+- GitHub Actions has the same split: a `service` job per microservice (its own tests and
+  `docker build` of its own folder), a `system` job with a RabbitMQ service container, and a job that
+  starts the whole stack with Docker Compose and runs [`ci/smoke-test.sh`](../ci/smoke-test.sh)
+  through the gateway.
 
 Run the same checks locally:
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -v
+pytest -v                                                   # all tests
+(cd services/loan-service && pytest)                        # one service on its own
 ruff check .
-pytest --cov=app --cov-fail-under=80
-docker build -t equipment-lending .
+pytest --cov=equipment_service --cov=loan_service --cov-fail-under=80
+docker build -t loan-service services/loan-service
 ```
 
 ## Runs
