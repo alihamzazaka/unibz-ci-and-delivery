@@ -3,7 +3,7 @@
 ## Files
 | File | Purpose |
 |---|---|
-| `Dockerfile` | Recipe for the **image**: Python 3.13 slim base, dependencies, app code, start command |
+| `Dockerfile` | Recipe for the **image**: multi-stage build on Chainguard's minimal Python images (no known vulnerabilities): build stage installs dependencies, distroless runtime stage holds only Python, the venv and the app |
 | `.dockerignore` | Keeps `.git`, tests, docs and local data out of the build context |
 | `docker-compose.yml` | Starts the API **container** with its port mapping and data **volume** |
 
@@ -23,7 +23,7 @@ docker compose up -d                    # ... and is still there
 |---|---|
 | **Container** | `equipment-lending-api-1`, an isolated process running uvicorn + the API |
 | **Image** | `equipment-lending:latest`, built from the `Dockerfile` (~240 MB) |
-| **Registry** | Base image `python:3.13-slim` is pulled from Docker Hub; ours could be pushed to the GitLab container registry |
+| **Registry** | Base images `cgr.dev/chainguard/python` are pulled from Chainguard's registry; ours could be pushed to the GitLab container registry |
 | **Docker Compose** | `docker-compose.yml` describes the whole app; one command starts it |
 | **Image layers / build cache** | `requirements.txt` is copied and installed *before* the code, so editing code does not reinstall dependencies |
 | **Building / tagging** | `docker compose build` builds; `image: equipment-lending:latest` tags it |
@@ -34,13 +34,13 @@ docker compose up -d                    # ... and is still there
 
 ## Good practices used
 - Slim base image, `--no-cache-dir`, `.dockerignore` → smaller image, faster builds.
-- Runs as non-root `appuser`, not root.
+- Runs as non-root uid 1000, not root; the runtime image has no shell or package manager.
 - `HEALTHCHECK` on `/health`, so `docker compose ps` shows whether the API really works.
 - `restart: unless-stopped` brings the API back after a crash or Docker restart.
 - `PYTHONUNBUFFERED=1` so logs appear immediately in `docker compose logs`.
 
 ## Verified
-- Image builds; container reports `(healthy)`; process runs as `appuser`.
+- Image builds; container reports `(healthy)`; process runs as uid 1000.
 - Creating an overlapping loan through the CLI inside the container returns 409.
 - After `docker compose down` and `up` the loan is still there (volume works).
 

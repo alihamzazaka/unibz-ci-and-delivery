@@ -1,32 +1,52 @@
 # Equipment Lending API + CLI
-FROM python:3.13-slim
+#
+# Multi-stage build on Chainguard's minimal Python images, which are rebuilt
+# daily and carry (near) zero known vulnerabilities:
+#   build   - has pip and a shell; installs the dependencies into a venv
+#   runtime - distroless: only Python and the venv, no shell or package manager
 
-# no .pyc files, logs appear immediately in `docker logs`
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    LENDING_DB=/data/lending.db
+# ---------- build stage ----------
+FROM cgr.dev/chainguard/python:latest-dev AS build
 
+USER root
 WORKDIR /srv
 
 # dependencies first: this layer is cached until requirements.txt changes
 COPY requirements.txt .
-# patch OS packages and pip itself, then install runtime dependencies only
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+RUN python -m venv /venv \
+    && /venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /venv/bin/pip install --no-cache-dir -r requirements.txt
 
+# data directory owned by the unprivileged runtime user (uid 1000)
+RUN mkdir /data && chown 1000:1000 /data
+
+# ---------- runtime stage ----------
+FROM cgr.dev/chainguard/python:latest
+
+# no .pyc files, logs appear immediately in `docker logs`
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    LENDING_DB=/data/lending.db \
+    PATH="/venv/bin:$PATH"
+
+WORKDIR /srv
+
+COPY --from=build /venv /venv
+COPY --from=build --chown=1000:1000 /data /data
 COPY app ./app
 COPY lending.py .
 
 # run as an unprivileged user that owns the data directory
-RUN useradd --create-home appuser && mkdir /data && chown appuser /data
-USER appuser
+USER 1000
 
 # the SQLite file lives here; mount a volume to keep it across containers
 VOLUME /data
 EXPOSE 8000
 
+# exec form: the runtime image has no shell
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# the image's entrypoint is python, so this runs `python -m uvicorn ...`
+ENTRYPOINT ["python", "-m", "uvicorn"]
+CMD ["app.main:app", "--host", "0.0.0.0", "--port", "8000"]
