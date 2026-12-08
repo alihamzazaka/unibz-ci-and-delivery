@@ -42,7 +42,7 @@ GitHub Actions (https://github.com/alihamzazaka/unibz-ci-and-delivery/actions):
 | Build and test - after adding `pytest.ini` | passed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48074983153 |
 | Quality - after adding `pytest.ini` | passed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48074983280 |
 | Build and test - deliberately broken unit test | failed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48077470537 |
-| Build and test - test fixed | _see below_ | |
-| Quality - test fixed | _see below_ | |
+| Build and test - test fixed | passed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48077631197 |
+| Quality - test fixed | passed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48077630829 |
 
 GitLab pipelines: https://gitlab.inf.unibz.it/Ali.Hamza/equipment-lending/-/pipelines
