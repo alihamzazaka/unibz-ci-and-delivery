@@ -55,8 +55,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the Docker images (gateway, frontend, two services; RabbitMQ is pulled)
         run: docker compose build
-      - name: Start the stack
-        run: docker compose up -d
+      - name: Start the stack (waits until every container is healthy)
+        run: docker compose up -d --wait
       - name: Smoke test through the gateway
         run: bash ci/smoke-test.sh http://localhost:8010
       - name: Logs

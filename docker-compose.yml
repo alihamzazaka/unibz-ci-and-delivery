@@ -61,7 +61,8 @@ services:
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq                 # durable queues and unsent messages
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      # healthy = accepting AMQP connections (a plain "ping" succeeds earlier, while it is still booting)
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 10s
       timeout: 10s
       start_period: 30s

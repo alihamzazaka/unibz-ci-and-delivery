@@ -89,7 +89,7 @@ class Worker(threading.Thread):
                 log.warning("%s: message broker unavailable (%s); retrying in %.0fs",
                             self.service, type(exc).__name__, delay)
                 self.stopping.wait(delay)
-                delay = min(delay * 2, 30)
+                delay = min(delay * 2, 10)
 
     def _session(self) -> None:
         import pika   # only needed when a broker is configured
