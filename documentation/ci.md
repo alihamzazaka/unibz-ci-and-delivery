@@ -34,8 +34,15 @@ docker build -t equipment-lending .
 
 ## Runs
 
-| Run | Link |
-|-----|------|
-| Passing pipeline | _add link_ |
-| Failing pipeline (deliberately broken test) | _add link_ |
-| Passing pipeline after the fix | _add link_ |
+GitHub Actions (https://github.com/alihamzazaka/unibz-ci-and-delivery/actions):
+
+| Run | Result | Link |
+|-----|--------|------|
+| Build and test - first push (tests could not import `app`) | failed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48074787282 |
+| Build and test - after adding `pytest.ini` | passed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48074983153 |
+| Quality - after adding `pytest.ini` | passed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48074983280 |
+| Build and test - deliberately broken unit test | failed | https://github.com/alihamzazaka/unibz-ci-and-delivery/actions/runs/48077470537 |
+| Build and test - test fixed | _see below_ | |
+| Quality - test fixed | _see below_ | |
+
+GitLab pipelines: https://gitlab.inf.unibz.it/Ali.Hamza/equipment-lending/-/pipelines
