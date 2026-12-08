@@ -25,7 +25,7 @@ def test_equipment_crud(client):
     eid = add(client)
     assert client.get(f"/equipment/{eid}").json()["name"] == "Drill"
     assert client.patch(f"/equipment/{eid}", json={"name": "Hammer"}).json()["name"] == "Hammer"
-    assert len(client.get("/equipment").json()) == 2  # deliberately wrong: CI failure demo
+    assert len(client.get("/equipment").json()) == 1
     assert client.delete(f"/equipment/{eid}").status_code == 204
     assert client.get(f"/equipment/{eid}").status_code == 404
 
