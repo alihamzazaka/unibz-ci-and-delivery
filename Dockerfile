@@ -23,10 +23,12 @@ RUN mkdir /data && chown 1000:1000 /data
 # ---------- runtime stage ----------
 FROM cgr.dev/chainguard/python:latest
 
-# no .pyc files, logs appear immediately in `docker logs`
+# no .pyc files, logs appear immediately in `docker logs`;
+# the CLI inside the container talks to the app on its internal port 8000
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LENDING_DB=/data/lending.db \
+    LENDING_API_URL=http://localhost:8000 \
     PATH="/venv/bin:$PATH"
 
 WORKDIR /srv
