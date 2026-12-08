@@ -1,16 +1,28 @@
 # Start:  docker compose up -d --build      Stop:  docker compose down
 # Web application and API (through the gateway): http://localhost:8010/
+# RabbitMQ management UI (queues, messages):       http://localhost:15672/  (lending / lending)
 #
 #   browser --> gateway :8010 --+--> frontend           (web page)
-#                               +--> equipment-service  /api/equipment
-#                               +--> loan-service       /api/loans
-#   equipment-service and loan-service share one SQLite database on the volume lending-data
+#                               +--> equipment-service  /api/equipment   -- own DB: volume equipment-data
+#                               +--> loan-service       /api/loans       -- own DB: volume loan-data
+#   equipment-service <--events--> rabbitmq <--events--> loan-service
+#   each service keeps a local copy of the other's data it needs (see documentation/architecture.md)
+x-backend: &backend
+  build: .
+  image: equipment-lending-backend:latest   # both services run from the same image
+  environment:
+    RABBITMQ_URL: amqp://${RABBITMQ_USER:-lending}:${RABBITMQ_PASSWORD:-lending}@rabbitmq:5672/%2F
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  restart: unless-stopped
+
 services:
   gateway:
     build: ./gateway
     image: equipment-lending-gateway:latest
     ports:
-      - "${API_PORT:-8010}:8080"   # the ONLY published port; everything goes through the gateway
+      - "${API_PORT:-8010}:8080"   # the only port for users; everything goes through the gateway
     depends_on:
       frontend:
         condition: service_started
@@ -25,22 +37,39 @@ services:
     image: equipment-lending-frontend:latest
     restart: unless-stopped
 
-  # both backend services run from the same image, each starts a different app
   equipment-service:
-    build: .
-    image: equipment-lending-backend:latest
+    <<: *backend
     command: ["app.equipment_service:app", "--host", "0.0.0.0", "--port", "8000"]
     volumes:
-      - lending-data:/data         # same volume = same database file
-    restart: unless-stopped
+      - equipment-data:/data       # equipment.db: equipment + booking_copy
 
   loan-service:
-    build: .
-    image: equipment-lending-backend:latest
+    <<: *backend
     command: ["app.loan_service:app", "--host", "0.0.0.0", "--port", "8000"]
     volumes:
-      - lending-data:/data
+      - loan-data:/data            # loans.db: loan + equipment_copy
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq              # RabbitMQ keeps its data per host name: fixed, so it survives re-creation
+    user: rabbitmq                  # run unprivileged (as root, current images fail on the Erlang cookie)
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-lending}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-lending}
+    ports:
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"   # management UI, this computer only
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq                 # durable queues and unsent messages
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+      retries: 6
     restart: unless-stopped
 
 volumes:
-  lending-data:
+  equipment-data:
+  loan-data:
+  rabbitmq-data:

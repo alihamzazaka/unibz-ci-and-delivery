@@ -1,15 +1,17 @@
 """Code shared by the microservices: app factory, error model and documentation helpers.
 
-Each service is its own FastAPI application running in its own container. Both
-still use the same SQLite database (see db.py); the gateway decides which
-service answers which URL, so the frontend only ever talks to /api/...
+Each service is its own FastAPI application running in its own container, with
+its own database (db.py) and a background worker that exchanges events with the
+other service through RabbitMQ (messaging.py). The gateway decides which service
+answers which URL, so the frontend only ever talks to /api/...
 """
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from pydantic import BaseModel
 
-from . import db
+from . import messaging
+from .db import Database
 
 
 class Error(BaseModel):
@@ -32,17 +34,26 @@ COMMON_DESCRIPTION = (
 )
 
 
-def create_app(name: str, slug: str, title: str, description: str, tags: list[dict]) -> FastAPI:
+def create_app(name: str, slug: str, title: str, description: str, tags: list[dict], database: Database,
+               subscribes: list[str], handle: messaging.Handler) -> FastAPI:
     """Build a service app.
 
-    name  - container/service name, returned in the X-Service header (useful for demos and debugging)
-    slug  - its documentation lives at /api/docs/<slug> and /api/openapi/<slug>.json behind the gateway
+    name       - container/service name, returned in the X-Service header (useful for demos and debugging)
+    slug       - its documentation lives at /api/docs/<slug> and /api/openapi/<slug>.json behind the gateway
+    database   - the service's own database
+    subscribes - routing keys of the other service's events it needs, e.g. ["equipment.*"]
+    handle     - updates the local copy from one of those events
     """
+    worker: messaging.Worker | None = None
 
     @asynccontextmanager
     async def lifespan(_app):
-        db.init_db()
+        nonlocal worker
+        database.init()
+        worker = messaging.start_worker(name, database, subscribes, handle)
         yield
+        if worker:
+            worker.stop()
 
     app = FastAPI(
         title=title,
@@ -65,6 +76,7 @@ def create_app(name: str, slug: str, title: str, description: str, tags: list[di
     # internal: used by Docker's healthcheck inside the container, not routed by the gateway
     @app.get("/health", include_in_schema=False)
     def health():
-        return {"status": "ok", "service": name}
+        broker = "disabled" if worker is None else "connected" if worker.connected else "reconnecting"
+        return {"status": "ok", "service": name, "broker": broker, "outbox_pending": messaging.pending(database)}
 
     return app

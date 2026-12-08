@@ -8,6 +8,20 @@ on:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    # real message broker for the tests in tests/test_messaging.py
+    services:
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: lending
+          RABBITMQ_DEFAULT_PASS: lending
+        ports: ["5672:5672"]
+        options: >-
+          --user rabbitmq
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s --health-timeout 10s --health-retries 20
+    env:
+      RABBITMQ_URL: amqp://lending:lending@localhost:5672/%2F
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,7 +33,7 @@ jobs:
       - name: Build (compile and import)
         run: |
           python -m compileall -q app lending.py
-          python -c "from app import equipment_service, loan_service"
+          python -c "from app import equipment_service, loan_service, messaging, migrate"
           python lending.py --help
       - name: Unit tests
         run: pytest -v --junitxml=report.xml
@@ -39,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build the Docker images (gateway, frontend, two services)
+      - name: Build the Docker images (gateway, frontend, two services; RabbitMQ is pulled)
         run: docker compose build
       - name: Start the stack
         run: docker compose up -d

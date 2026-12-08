@@ -1,15 +1,16 @@
 # Checkpoint 2 – Dockerizing the application
 
-> **Since checkpoint 5** the app runs as four containers (gateway, frontend, equipment-service,
-> loan-service); see [architecture.md](architecture.md). The concepts below still apply; the
-> commands are updated for the new service names.
+> **Since checkpoint 5** the app runs as five containers (gateway, frontend, equipment-service,
+> loan-service, rabbitmq), each service with its own database volume; see
+> [architecture.md](architecture.md). The concepts below still apply; the commands are updated for
+> the new service names.
 
 ## Files
 | File | Purpose |
 |---|---|
 | `Dockerfile` | Recipe for the **image**: multi-stage build on Chainguard's minimal Python images (no known vulnerabilities): build stage installs dependencies, distroless runtime stage holds only Python, the venv and the app |
 | `.dockerignore` | Keeps `.git`, tests, docs and local data out of the build context |
-| `docker-compose.yml` | Starts the gateway, frontend and two service **containers**, the port mapping and the data **volume** |
+| `docker-compose.yml` | Starts the gateway, frontend, two service and RabbitMQ **containers**, the port mapping and the data **volumes** |
 | `frontend/Dockerfile`, `gateway/Dockerfile` | nginx images for the web page and the API gateway |
 
 ## Run it
@@ -26,16 +27,16 @@ docker compose up -d                    # ... and is still there
 ## How the Docker concepts from docs.docker.com/get-started are applied
 | Concept | Where in this project |
 |---|---|
-| **Container** | `gateway`, `frontend`, `equipment-service`, `loan-service` – isolated processes |
-| **Image** | `equipment-lending-backend` (both services), `equipment-lending-frontend`, `equipment-lending-gateway` |
+| **Container** | `gateway`, `frontend`, `equipment-service`, `loan-service`, `rabbitmq` – isolated processes |
+| **Image** | `equipment-lending-backend` (both services), `equipment-lending-frontend`, `equipment-lending-gateway`; `rabbitmq:4-management-alpine` from Docker Hub |
 | **Registry** | Base images `cgr.dev/chainguard/python` are pulled from Chainguard's registry; ours could be pushed to the GitLab container registry |
 | **Docker Compose** | `docker-compose.yml` describes the whole app; one command starts it |
 | **Image layers / build cache** | `requirements.txt` is copied and installed *before* the code, so editing code does not reinstall dependencies |
 | **Building / tagging** | `docker compose build` builds; `image: equipment-lending:latest` tags it |
 | **Publishing ports** | only the gateway: `ports: "${API_PORT:-8010}:8080"` maps host port 8010 to the gateway |
-| **Overriding defaults** | `LENDING_DB` env var and `API_PORT` can be changed without editing files |
-| **Persisting data (volumes)** | SQLite file at `/data/lending.db` in the named volume `lending-data` |
-| **Multi-container apps** | Four services on one Compose network, reaching each other by service name |
+| **Overriding defaults** | `API_PORT`, `RABBITMQ_UI_PORT`, `RABBITMQ_USER`/`RABBITMQ_PASSWORD` and `LENDING_DATA_DIR` can be changed without editing files |
+| **Persisting data (volumes)** | `equipment-data` (`/data/equipment.db`), `loan-data` (`/data/loans.db`) and `rabbitmq-data` (durable queues) |
+| **Multi-container apps** | Five services on one Compose network, reaching each other by service name; a YAML anchor (`x-backend`) shares the settings of the two backend services |
 
 ## Good practices used
 - Slim base image, `--no-cache-dir`, `.dockerignore` → smaller image, faster builds.
@@ -49,5 +50,5 @@ docker compose up -d                    # ... and is still there
 - Creating an overlapping loan through the CLI inside the container returns 409.
 - After `docker compose down` and `up` the loan is still there (volume works).
 
-Note: if an old `lending-data` volume was created by an earlier root-user image, run
-`docker compose down -v` once so the volume is recreated with the right owner.
+Note: data from the shared-database version (volume `lending-data`) is moved into the new volumes
+with `python -m app.migrate`; see "Upgrading from the shared-database version" in the README.

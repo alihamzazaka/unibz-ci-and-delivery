@@ -15,7 +15,7 @@ build:app:
   stage: build
   script:
     - python -m compileall -q app lending.py
-    - python -c "from app import equipment_service as e, loan_service as l; print(e.app.title); print(l.app.title)"
+    - python -c "from app import equipment_service as e, loan_service as l, messaging, migrate; print(e.app.title); print(l.app.title)"
     - python lending.py --help
 
 # Build the three production Docker images (backend, frontend, gateway).
@@ -54,6 +54,29 @@ test:nginx-config:
   script:
     - cp gateway/default.conf /etc/nginx/conf.d/default.conf && nginx -t
     - cp frontend/default.conf /etc/nginx/conf.d/default.conf && nginx -t
+
+# Run the tests that need a real message broker: both services exchange events
+# through RabbitMQ (started as a CI service container) and update their copies.
+test:messaging:
+  extends: .python
+  stage: test
+  needs: [build:app]
+  services:
+    - name: rabbitmq:4-alpine
+      alias: rabbitmq
+      docker:
+        user: rabbitmq          # as root, current RabbitMQ images fail on the Erlang cookie
+  variables:
+    RABBITMQ_DEFAULT_USER: lending
+    RABBITMQ_DEFAULT_PASS: lending
+    RABBITMQ_URL: amqp://lending:lending@rabbitmq:5672/%2F
+  script:
+    - pytest -v tests/test_messaging.py --junitxml=report-messaging.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report-messaging.xml
+    expire_in: 1 week
 
 # Run the unit tests; results appear in the pipeline's "Tests" tab.
 test:unit:

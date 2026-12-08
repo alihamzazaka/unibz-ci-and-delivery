@@ -390,6 +390,21 @@
             "examples": [
               "active"
             ]
+          },
+          "equipment_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equipment Name",
+            "description": "From the loan-service's own copy of the equipment (kept up to date by events)",
+            "examples": [
+              "Canon EOS R6"
+            ]
           }
         },
         "type": "object",
@@ -407,6 +422,7 @@
             "date_from": "2027-01-10",
             "date_to": "2027-01-15",
             "equipment_id": 1,
+            "equipment_name": "Canon EOS R6",
             "id": 1,
             "status": "active"
           }

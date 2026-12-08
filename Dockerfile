@@ -27,7 +27,7 @@ FROM cgr.dev/chainguard/python:latest
 # the CLI inside the container goes through the gateway, like every other client
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    LENDING_DB=/data/lending.db \
+    LENDING_DATA_DIR=/data \
     LENDING_API_URL=http://gateway:8080/api \
     PATH="/venv/bin:$PATH"
 
@@ -41,7 +41,7 @@ COPY lending.py .
 # run as an unprivileged user that owns the data directory
 USER 1000
 
-# the SQLite file lives here; mount a volume to keep it across containers
+# the service's own SQLite file (equipment.db or loans.db) lives here; mount a volume to keep it
 VOLUME /data
 EXPOSE 8000
 
