@@ -150,7 +150,9 @@ request/response examples and error responses):
 [documentation/openapi-equipment.json](documentation/openapi-equipment.json) and
 [documentation/openapi-loans.json](documentation/openapi-loans.json); browse both from
 http://localhost:8010/api/docs. Regenerate them after changing the API with
-`python tools/export_openapi.py` (a unit test fails if they are out of date).
+`python tools/export_openapi.py` (a unit test fails if they are out of date). The loan events
+exchanged through RabbitMQ are described in
+[documentation/asyncapi-loan-events.yaml](documentation/asyncapi-loan-events.yaml) (AsyncAPI 3.0).
 
 Example:
 ```bash
@@ -173,9 +175,11 @@ Tests are split like the code:
 - `services/equipment-service/tests`, `services/loan-service/tests` – each service **on its own**, the
   other service replaced by a stub: direct calls (404/409, request id passed on), a timeout retried once,
   503 and nothing changed when the other service is down, the rest of the API working without it;
-  loan events applied idempotently (duplicates and old versions ignored);
-  the outbox keeping events while the broker is down.
-- `tests/test_system.py` – both services together: each has only its own tables; the search follows
+  no loan for an item that is being removed; loan events applied idempotently (duplicates and old
+  versions ignored), retried after a temporary error, dead-lettered if invalid; events carrying the
+  request id; the outbox keeping events while the broker is down; old tables of other services removed.
+- `tests/test_system.py` – both services together: each has only its own tables; the events match
+  their contract ([documentation/asyncapi-loan-events.yaml](documentation/asyncapi-loan-events.yaml)); the search follows
   loan events; removal is exact even before an event arrived; one service down blocks only the actions
   that need it.
 - `tests/test_project.py` – each service has its own Dockerfile and does not import the other's code

@@ -133,9 +133,10 @@ def _check_no_overlap(conn, equipment_id: int, d_from: date, d_to: date, ignore_
         raise HTTPException(409, f"Equipment {equipment_id} is already loaned in that period (loan {clash['id']})")
 
 
-def _event(conn, kind: str, loan: dict) -> None:
-    events.publish(conn, f"loan.{kind}", {k: loan[k] for k in
-                   ("id", "equipment_id", "borrower", "date_from", "date_to", "status", "version")})
+def _event(conn, kind: str, loan: dict, request: Request) -> None:
+    body = {k: loan[k] for k in ("id", "equipment_id", "borrower", "date_from", "date_to", "status", "version")}
+    body["request_id"] = request.headers.get("X-Request-ID")      # traces the event back to the request
+    events.publish(conn, f"loan.{kind}", body)
 
 
 @app.get("/loans", response_model=list[Loan], tags=["loans"], summary="List loans")
@@ -165,19 +166,23 @@ def create_loan(body: LoanIn, request: Request):
     if not exists:
         raise HTTPException(404, f"Equipment {body.equipment_id} not found")
     with store.transaction() as conn:
+        # the item may have been released for removal since the check above (same transaction lock
+        # as release_equipment, so one of the two always sees the other)
+        if conn.execute("SELECT 1 FROM removed_equipment WHERE equipment_id = ?", (body.equipment_id,)).fetchone():
+            raise HTTPException(404, f"Equipment {body.equipment_id} not found")
         _check_no_overlap(conn, body.equipment_id, body.date_from, body.date_to)
         cur = conn.execute(
             "INSERT INTO loan (equipment_id, borrower, date_from, date_to) VALUES (?, ?, ?, ?)",
             (body.equipment_id, body.borrower, body.date_from.isoformat(), body.date_to.isoformat()))
         loan = _loan_or_404(conn, cur.lastrowid)
-        _event(conn, "created", loan)
+        _event(conn, "created", loan, request)
     return loan
 
 
 @app.patch("/loans/{lid}", response_model=Loan, tags=["loans"], summary="Change a loan",
            responses={**E404_LOAN, **err(409, "New dates overlap another active loan, or the loan is cancelled",
                                          "Loan 2 is cancelled"), **E422})
-def change_loan(body: LoanPatch, lid: int = LID):
+def change_loan(body: LoanPatch, request: Request, lid: int = LID):
     with store.transaction() as conn:
         cur = _loan_or_404(conn, lid)
         if cur["status"] != "active":
@@ -191,34 +196,36 @@ def change_loan(body: LoanPatch, lid: int = LID):
         conn.execute("UPDATE loan SET borrower = ?, date_from = ?, date_to = ?, version = version + 1 WHERE id = ?",
                      (upd.get("borrower", cur["borrower"]), d_from.isoformat(), d_to.isoformat(), lid))
         loan = _loan_or_404(conn, lid)
-        _event(conn, "changed", loan)
+        _event(conn, "changed", loan, request)
     return loan
 
 
 @app.post("/loans/{lid}/cancel", response_model=Loan, tags=["loans"], summary="Cancel a loan",
           description="Marks the loan as cancelled (kept as history) and frees its dates.",
           responses={**E404_LOAN})
-def cancel_loan(lid: int = LID):
+def cancel_loan(request: Request, lid: int = LID):
     with store.transaction() as conn:
         if _loan_or_404(conn, lid)["status"] == "active":
             conn.execute("UPDATE loan SET status = 'cancelled', version = version + 1 WHERE id = ?", (lid,))
-            _event(conn, "cancelled", _loan_or_404(conn, lid))
+            _event(conn, "cancelled", _loan_or_404(conn, lid), request)
         return _loan_or_404(conn, lid)
 
 
 # ---------- internal API: called directly by the equipment-service, not routed by the gateway ----------
 @app.delete("/internal/equipment/{eid}/loans", include_in_schema=False)
-def release_equipment(eid: int):
-    """Before an item is removed: refuse (409) if it has active or upcoming loans, otherwise remove
-    its loan history and publish loan.deleted for each loan. Idempotent (a repeat removes nothing)."""
+def release_equipment(eid: int, request: Request):
+    """Before an item is removed: refuse (409) if it has active or upcoming loans, otherwise remember
+    the item as removed (no new loans for it), remove its loan history and publish loan.deleted for
+    each loan. Idempotent (a repeat removes nothing)."""
     with store.transaction() as conn:
         active = conn.execute(
             "SELECT COUNT(*) FROM loan WHERE equipment_id = ? AND status = 'active' AND date_to >= ?",
             (eid, date.today().isoformat())).fetchone()[0]
         if active:
             raise HTTPException(409, f"Equipment {eid} has {active} active/upcoming loan(s); cancel them first")
+        conn.execute("INSERT OR IGNORE INTO removed_equipment (equipment_id) VALUES (?)", (eid,))
         loans = [dict(r) for r in conn.execute("SELECT * FROM loan WHERE equipment_id = ?", (eid,))]
         for loan in loans:
             conn.execute("DELETE FROM loan WHERE id = ?", (loan["id"],))
-            _event(conn, "deleted", {**loan, "status": "deleted", "version": loan["version"] + 1})
+            _event(conn, "deleted", {**loan, "status": "deleted", "version": loan["version"] + 1}, request)
     return {"equipment_id": eid, "deleted_loans": len(loans)}

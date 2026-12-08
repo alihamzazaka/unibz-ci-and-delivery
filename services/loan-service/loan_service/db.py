@@ -1,8 +1,9 @@
 """The loan-service's own SQLite database (loans.db). No other service opens this file.
 
 Tables:
-  loan    - owned by this service
-  outbox  - loan.* events waiting to be sent to RabbitMQ (see events.py)
+  loan              - owned by this service
+  outbox            - loan.* events waiting to be sent to RabbitMQ (see events.py)
+  removed_equipment - items this service released for removal: no new loans for them
 """
 import os
 import sqlite3
@@ -30,7 +31,21 @@ CREATE TABLE IF NOT EXISTS outbox (
     created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     published_at TEXT
 );
+-- Written in the same transaction that releases an item for removal (main.release_equipment),
+-- read in the transaction that creates a loan: so a loan can never be saved for an item that
+-- is being removed, even if it was checked a moment earlier. Ids are never reused (AUTOINCREMENT).
+CREATE TABLE IF NOT EXISTS removed_equipment (
+    equipment_id INTEGER PRIMARY KEY,
+    removed_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
+
+
+# Tables of earlier versions that this service no longer owns or uses; removed when it starts, so an
+# upgraded database holds only this service's data.
+# equipment_copy: checkpoint 5's copy of the equipment catalogue. The catalogue belongs to the
+# equipment-service, which this service now asks directly.
+OBSOLETE = ('equipment_copy',)
 
 
 class Database:
@@ -42,6 +57,8 @@ class Database:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            for table in OBSOLETE:
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
 
     @contextmanager
     def connect(self):

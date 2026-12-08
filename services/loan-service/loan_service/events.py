@@ -4,7 +4,9 @@ Loans change often; the equipment-service needs the booked dates for every avail
 search, so it keeps its own copy, updated from these events (see its loan_events.py).
 
   loan.created / loan.changed / loan.cancelled / loan.deleted
-  body: {id, equipment_id, borrower, date_from, date_to, status, version}
+  body: {id, equipment_id, borrower, date_from, date_to, status, version, request_id}
+  (the contract: documentation/asyncapi-loan-events.yaml; request_id links the event to the
+  HTTP request that caused it, for tracing)
 
 * publish() writes the event to the outbox table in the same transaction as the change,
   so a change is never saved without its event.

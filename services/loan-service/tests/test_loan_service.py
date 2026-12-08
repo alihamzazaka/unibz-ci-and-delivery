@@ -1,5 +1,6 @@
 """Unit tests of the loan-service on its own: the equipment-service is replaced by a stub,
 so this service can be built and tested without the other one (cd services/loan-service && pytest)."""
+from contextlib import closing
 import json
 import sqlite3
 
@@ -10,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from loan_service import equipment_client, events, main
-from loan_service.db import store
+from loan_service.db import Database, store
 
 
 class EquipmentServiceStub:
@@ -62,7 +63,7 @@ def loan(c, eid, f, t, **kw):
 
 
 def outbox():
-    with sqlite3.connect(store.path) as conn:
+    with closing(sqlite3.connect(store.path)) as conn:
         return [(key, json.loads(body)) for key, body in conn.execute("SELECT routing_key, body FROM outbox ORDER BY id")]
 
 
@@ -177,12 +178,29 @@ def test_release_equipment_refuses_while_it_has_active_loans(client):
     assert r.status_code == 409 and "1 active/upcoming loan(s)" in r.json()["detail"]
     client.post(f"/loans/{lid}/cancel")
     loan(client, 2, "2999-01-01", "2999-01-05")             # other item untouched
-    assert client.delete("/internal/equipment/1/loans").json() == {"equipment_id": 1, "deleted_loans": 1}
+    r = client.delete("/internal/equipment/1/loans", headers={"X-Request-ID": "req-9"})
+    assert r.json() == {"equipment_id": 1, "deleted_loans": 1}
     assert client.get(f"/loans/{lid}").status_code == 404   # history removed
     assert outbox()[-1] == ("loan.deleted", {"id": lid, "equipment_id": 1, "borrower": "", "date_from": "2999-01-01",
-                                             "date_to": "2999-01-05", "status": "deleted", "version": 3})
+                                             "date_to": "2999-01-05", "status": "deleted", "version": 3,
+                                             "request_id": "req-9"})
     assert client.delete("/internal/equipment/1/loans").json()["deleted_loans"] == 0   # idempotent
     assert len(client.get("/loans").json()) == 1
+
+
+def test_no_loan_for_an_item_that_is_being_removed(client, equipment):
+    # the race from the code review: the loan-service checked a moment ago that item 1 exists
+    # (the stub still says so), but in the meantime the equipment-service released it for removal
+    assert client.delete("/internal/equipment/1/loans").status_code == 200
+    r = loan(client, 1, "2030-01-01", "2030-01-02")
+    assert r.status_code == 404 and len(equipment.calls) == 1 and outbox() == []
+    assert loan(client, 2, "2030-01-01", "2030-01-02").status_code == 201   # other items unaffected
+
+
+def test_events_carry_the_request_id(client):
+    lid = loan(client, 1, "2030-01-01", "2030-01-05", headers={"X-Request-ID": "req-1"}).json()["id"]
+    client.post(f"/loans/{lid}/cancel", headers={"X-Request-ID": "req-2"})
+    assert [e["request_id"] for _, e in outbox()] == ["req-1", "req-2"]
 
 
 def test_past_loans_do_not_block_removal(client):
@@ -205,3 +223,15 @@ def test_data_persists_across_restart(client):
     loan(client, 1, "2030-01-01", "2030-01-02")
     with TestClient(main.app) as c2:                       # new app lifecycle, same database file
         assert len(c2.get("/loans").json()) == 1
+
+
+def test_tables_of_earlier_versions_are_removed(tmp_path):
+    # a database upgraded from checkpoint 5 still had tables this service no longer owns
+    old = Database(str(tmp_path / "old.db"))
+    with closing(sqlite3.connect(old.path)) as conn:
+        conn.executescript("CREATE TABLE equipment_copy (id INTEGER)")
+    old.init()
+    with closing(sqlite3.connect(old.path)) as conn:
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert not names & {'equipment_copy'}
+

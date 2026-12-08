@@ -29,6 +29,13 @@ CREATE INDEX IF NOT EXISTS booking_copy_equipment ON booking_copy (equipment_id,
 """
 
 
+# Tables of earlier versions that this service no longer owns or uses; removed when it starts, so an
+# upgraded database holds only this service's data.
+# outbox: checkpoint 5's equipment events, no longer published (equipment changes are rare and
+# the loan-service asks directly). equipment_copy: never belonged here.
+OBSOLETE = ('outbox', 'equipment_copy')
+
+
 class Database:
     def __init__(self, path: str):
         self.path = path
@@ -37,6 +44,8 @@ class Database:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            for table in OBSOLETE:
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
 
     @contextmanager
     def connect(self):

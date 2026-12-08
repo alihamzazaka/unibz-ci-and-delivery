@@ -38,7 +38,7 @@ services/equipment-service/            services/loan-service/
   pytest.ini, tests/  own tests          pytest.ini, tests/  own tests
   equipment_service/                     loan_service/
     main.py         REST API               main.py         REST API (+ internal API)
-    db.py           equipment.db           db.py           loans.db (loan, outbox)
+    db.py           equipment.db           db.py           loans.db (loan, outbox, removed_equipment)
     loan_events.py  RabbitMQ consumer      events.py       outbox + RabbitMQ publisher
     loan_client.py  direct HTTP calls      equipment_client.py  direct HTTP calls
 ```
@@ -80,9 +80,12 @@ each other and write into their logs.
 | Service | Database (volume) | Its own data | Kept from the other service |
 |---|---|---|---|
 | equipment-service | `equipment.db` (`equipment-data`) | `equipment` | `booking_copy`: booked dates of each loan, from loan events |
-| loan-service | `loans.db` (`loan-data`) | `loan`, `outbox` (events not yet sent) | nothing; asks the equipment-service directly |
+| loan-service | `loans.db` (`loan-data`) | `loan`, `outbox` (events not yet sent), `removed_equipment` (items released for removal) | nothing; asks the equipment-service directly |
 
 A service never opens the other one's file; each volume is mounted into one container only.
+Tables of earlier versions that a service no longer owns (checkpoint 5's `equipment_copy`, the
+equipment-service's old `outbox`) are dropped when it starts, so an upgraded database holds only
+the service's own data too.
 `loan.equipment_id` refers to an item in the other service, so there is no foreign key:
 the reference is checked by a direct call when the loan is created.
 
@@ -122,17 +125,25 @@ i.e. the container is stopped). Then the API answers **503 with an explanation, 
 changes nothing**: no loan is saved, no item is removed. The call is made outside the
 database transaction, so no lock is held while waiting for the network.
 
+**Removing while creating**: the loan-service records an item it released for removal in
+`removed_equipment`, in the same transaction, and `create_loan` refuses (404) a loan for such an
+item inside its own transaction. So a loan that was checked a moment before the removal can never
+be saved after it: one of the two transactions always sees the other.
+
 **Events** ([`events.py`](../services/loan-service/loan_service/events.py),
 [`loan_events.py`](../services/equipment-service/equipment_service/loan_events.py)):
 one durable topic exchange `lending.events`; the queue `equipment-service.events` is bound
-to `loan.*`. Messages are persistent and wait in the queue while the equipment-service is
+to `loan.*`. The message format is a contract,
+[`asyncapi-loan-events.yaml`](asyncapi-loan-events.yaml), checked by a system test; each event
+carries the `request_id` of the request that caused it. Messages are persistent and wait in the queue while the equipment-service is
 down. Nothing is lost and duplicates do no harm:
 
 * *Transactional outbox* – the event is written to `outbox` in the **same transaction** as
   the loan. A worker sends it to RabbitMQ (publisher confirms, `mandatory`) and only then
   marks it as sent. If RabbitMQ is down, loans can still be created; the events wait.
 * *Ack after commit* – the equipment-service acknowledges a message only after
-  `booking_copy` was updated; a message that cannot be processed goes to `lending.dead-letter`.
+  `booking_copy` was updated. After a temporary database error the message goes back into the
+  queue and is tried again; only a message that can never be processed goes to `lending.dead-letter`.
 * *Idempotent consumer* – each loan has a `version` that grows with every change; the copy
   is only updated by a newer version, so a redelivered or late event is ignored.
 
@@ -159,6 +170,8 @@ From a clean start (`docker compose up -d --build --wait`), also automated in
   loaned item once `loan.created` arrived; removal gives 409 while a loan is active and 204
   right after it was cancelled (direct check, no waiting for events);
 - `/api/internal/...` returns 404 through the gateway;
+- after an item was released for removal, a new loan for it gets 404 (no loan for a removed item);
+- the `X-Request-ID` a client receives for a new loan is the `request_id` inside its `loan.created` event;
 - with `loan-service` stopped: equipment list 200, removal 503 with the explanation above
   after about 4 s (Docker's DNS needs that long to report the stopped container); with
   `equipment-service` stopped: loan list 200, new loan 503; both work again after `start`;

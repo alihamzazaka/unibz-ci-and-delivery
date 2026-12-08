@@ -1,0 +1,59 @@
+# Contract of the messages between the services (the HTTP APIs are in openapi-*.json).
+# tests/test_system.py checks that the loan-service publishes exactly these fields and that
+# the equipment-service accepts them, so a breaking change fails the build.
+asyncapi: 3.0.0
+info:
+  title: Equipment Lending - loan events
+  version: 1.0.0
+  description: >
+    Loans change often, so the loan-service publishes every change, and the equipment-service
+    keeps the booked dates it needs for the availability search (booking_copy) from these events.
+    Delivery is at-least-once: consumers must ignore an event whose version is not newer than
+    the one they have. Adding a field is a compatible change; renaming or removing one is not.
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+    description: Docker Compose service "rabbitmq"
+channels:
+  loanEvents:
+    address: lending.events
+    description: Durable topic exchange. Routing key loan.created, loan.changed, loan.cancelled or loan.deleted.
+    messages:
+      loanEvent:
+        $ref: '#/components/messages/loanEvent'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: {name: lending.events, type: topic, durable: true, autoDelete: false}
+operations:
+  publishLoanEvent:
+    action: send
+    channel: {$ref: '#/channels/loanEvents'}
+    summary: loan-service, from its transactional outbox, with publisher confirms
+  consumeLoanEvent:
+    action: receive
+    channel: {$ref: '#/channels/loanEvents'}
+    summary: equipment-service, queue equipment-service.events (binding loan.*, dead letters to lending.dead-letter)
+components:
+  messages:
+    loanEvent:
+      contentType: application/json
+      bindings:
+        amqp: {deliveryMode: 2}     # persistent
+      payload:
+        type: object
+        required: [id, equipment_id, borrower, date_from, date_to, status, version, request_id]
+        properties:
+          id: {type: integer, description: Loan id (loan-service)}
+          equipment_id: {type: integer, description: Item id (equipment-service)}
+          borrower: {type: string}
+          date_from: {type: string, format: date, description: First day, inclusive}
+          date_to: {type: string, format: date, description: Last day, inclusive}
+          status: {type: string, enum: [active, cancelled, deleted]}
+          version: {type: integer, description: Grows with every change of the loan}
+          request_id: {type: [string, 'null'], description: X-Request-ID of the HTTP request that caused the event}
+      examples:
+        - name: loan.created
+          payload: {id: 1, equipment_id: 1, borrower: alice, date_from: "2027-01-10", date_to: "2027-01-15",
+                    status: active, version: 1, request_id: 5d287c30d14ff3c4dcb0068082367870}

@@ -1,14 +1,17 @@
 """Unit tests of the equipment-service on its own: the loan-service is replaced by a stub and
 loan events are fed in directly, so this service can be built and tested without the other one
 (cd services/equipment-service && pytest)."""
+from contextlib import closing
+import json
 import socket
+import sqlite3
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from equipment_service import loan_client, loan_events, main
-from equipment_service.db import store
+from equipment_service.db import Database, store
 
 
 class LoanServiceStub:
@@ -150,6 +153,48 @@ def test_loan_events_are_idempotent_and_ignore_older_versions(client):
             (1, "deleted", 3)]
 
 
+class FakeChannel:
+    def __init__(self):
+        self.acked, self.nacked = [], []
+
+    def basic_ack(self, tag):
+        self.acked.append(tag)
+
+    def basic_nack(self, tag, requeue):
+        self.nacked.append((tag, requeue))
+
+
+class Delivery:
+    def __init__(self, tag):
+        self.delivery_tag, self.routing_key = tag, "loan.created"
+
+
+def event(loan_id, eid, **extra):
+    return json.dumps({"id": loan_id, "equipment_id": eid, "borrower": "", "date_from": "2030-01-01",
+                       "date_to": "2030-01-05", "status": "active", "version": 1,
+                       "request_id": "req-7", **extra}).encode()
+
+
+def test_consumer_acks_retries_or_dead_letters(client, monkeypatch):
+    eid = add(client)
+    consumer, ch = loan_events.Consumer("amqp://unused", store), FakeChannel()
+    monkeypatch.setattr(loan_events.time, "sleep", lambda s: None)
+    consumer._on_message(ch, Delivery(1), None, event(1, eid))          # fields it does not use are ignored
+    assert ch.acked == [1] and search(client, "2030-01-02", "2030-01-02") == []
+
+    real_apply = loan_events.apply
+    def locked(*args):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(loan_events, "apply", locked)
+    consumer._on_message(ch, Delivery(2), None, event(2, eid))
+    assert ch.nacked == [(2, True)]                                     # temporary: back into the queue
+    monkeypatch.setattr(loan_events, "apply", real_apply)
+
+    consumer._on_message(ch, Delivery(3), None, b"not json")
+    consumer._on_message(ch, Delivery(4), None, json.dumps({"id": 4}).encode())
+    assert ch.nacked[1:] == [(3, False), (4, False)]                    # never processable: dead letter
+
+
 def test_health_and_service_header(client):
     assert client.get("/health").json() == {"status": "ok", "service": "equipment-service", "broker": "disabled"}
     assert client.get("/equipment").headers["X-Service"] == "equipment-service"
@@ -159,3 +204,15 @@ def test_data_persists_across_restart(client):
     add(client, "Projector")
     with TestClient(main.app) as c2:                       # new app lifecycle, same database file
         assert c2.get("/equipment").json()[0]["name"] == "Projector"
+
+
+def test_tables_of_earlier_versions_are_removed(tmp_path):
+    # a database upgraded from checkpoint 5 still had tables this service no longer owns
+    old = Database(str(tmp_path / "old.db"))
+    with closing(sqlite3.connect(old.path)) as conn:
+        conn.executescript("CREATE TABLE outbox (id INTEGER); CREATE TABLE equipment_copy (id INTEGER)")
+    old.init()
+    with closing(sqlite3.connect(old.path)) as conn:
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert not names & {'equipment_copy', 'outbox'}
+

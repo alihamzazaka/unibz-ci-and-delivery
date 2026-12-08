@@ -11,14 +11,20 @@ service keeps booking_copy, a local copy of the booked dates, updated by events:
 * A message is acknowledged only after booking_copy was committed (at-least-once).
 * apply() is idempotent: each event carries the loan's version; an event that is not
   newer than the stored row (a duplicate or a late one) changes nothing.
-* A message that cannot be processed goes to the queue lending.dead-letter.
+* A temporary database error (e.g. the file is locked) puts the message back in the queue
+  to be tried again a second later; a message that can never be processed (not a valid
+  loan event) goes to the queue lending.dead-letter.
+* Log lines name the request_id carried by the event, i.e. the HTTP request that caused it.
+* The event format is documented in documentation/asyncapi-loan-events.yaml.
 * If RabbitMQ is unreachable the API keeps working (the search may be slightly out of
   date) and the consumer reconnects with back-off.
 """
 import json
 import logging
 import os
+import sqlite3
 import threading
+import time
 
 from .db import Database
 
@@ -91,10 +97,19 @@ class Consumer(threading.Thread):
                 conn.close()
 
     def _on_message(self, ch, method, _props, body) -> None:
+        loan = {}
         try:
-            apply(self.store, json.loads(body))
-        except Exception:
-            log.exception("equipment-service: could not process %s; moved to %s", method.routing_key, DEAD_LETTER)
+            loan = json.loads(body)
+            apply(self.store, loan)
+        except sqlite3.OperationalError as exc:      # temporary (locked, busy): try again
+            log.warning("equipment-service: %s for loan %s (request %s) not applied (%s); retrying",
+                        method.routing_key, loan.get("id"), loan.get("request_id") or "-", exc)
+            time.sleep(1)
+            ch.basic_nack(method.delivery_tag, requeue=True)
+        except Exception:                            # never processable: keep it aside for a human
+            log.exception("equipment-service: could not process %s (request %s); moved to %s",
+                          method.routing_key, loan.get("request_id") if isinstance(loan, dict) else "-",
+                          DEAD_LETTER)
             ch.basic_nack(method.delivery_tag, requeue=False)
         else:
             ch.basic_ack(method.delivery_tag)

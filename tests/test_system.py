@@ -4,11 +4,14 @@
 * RabbitMQ is replaced by an in-memory broker that moves the loan-service's outbox events
   to the equipment-service; tests/test_rabbitmq.py does the same with a real RabbitMQ.
 """
+from contextlib import closing
 import json
 import sqlite3
+from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from equipment_service import loan_client, loan_events
@@ -78,8 +81,8 @@ def add(c, name="Drill"):
     return c.post("/equipment", json={"name": name, "description": "x"}).json()["id"]
 
 
-def loan(c, eid, f, t):
-    return c.post("/loans", json={"equipment_id": eid, "date_from": f, "date_to": t})
+def loan(c, eid, f, t, **kw):
+    return c.post("/loans", json={"equipment_id": eid, "date_from": f, "date_to": t}, **kw)
 
 
 def search(c, f, t):
@@ -87,7 +90,7 @@ def search(c, f, t):
 
 
 def tables(path):
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn:
         return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} - {"sqlite_sequence"}
 
 
@@ -95,7 +98,7 @@ def test_each_service_has_its_own_database(client):
     add(client)
     assert equipment_db.path != loan_db.path
     assert tables(equipment_db.path) == {"equipment", "booking_copy"}
-    assert tables(loan_db.path) == {"loan", "outbox"}
+    assert tables(loan_db.path) == {"loan", "outbox", "removed_equipment"}
 
 
 def test_a_loan_needs_existing_equipment_checked_directly(client):
@@ -122,6 +125,28 @@ def test_search_follows_loan_events(client, broker):
     client.post(f"/loans/{lid}/cancel")
     broker.deliver()
     assert search(client, "2030-03-05", "2030-03-06") == [e1, e2]
+
+
+def test_loan_events_follow_the_documented_contract(client, broker):
+    """documentation/asyncapi-loan-events.yaml: what the loan-service sends and the equipment-service reads."""
+    spec = yaml.safe_load((Path(__file__).parent.parent / "documentation" / "asyncapi-loan-events.yaml")
+                          .read_text(encoding="utf-8"))
+    payload = spec["components"]["messages"]["loanEvent"]["payload"]
+    eid = add(client)
+    lid = loan(client, eid, "2030-03-01", "2030-03-10", headers={"X-Request-ID": "req-5"}).json()["id"]
+    client.patch(f"/loans/{lid}", json={"date_to": "2030-03-11"})
+    client.post(f"/loans/{lid}/cancel")
+    assert client.delete(f"/equipment/{eid}").status_code == 204
+    with closing(sqlite3.connect(loan_db.path)) as conn:
+        sent = [(k, json.loads(b)) for k, b in conn.execute("SELECT routing_key, body FROM outbox ORDER BY id")]
+    assert [k for k, _ in sent] == ["loan.created", "loan.changed", "loan.cancelled", "loan.deleted"]
+    for _, body in sent:
+        assert set(body) == set(payload["properties"]) == set(payload["required"])
+        assert body["status"] in payload["properties"]["status"]["enum"]
+    assert sent[0][1]["request_id"] == "req-5"
+    assert broker.delivered == [k for k, _ in sent]          # the equipment-service accepted every one
+    example = spec["components"]["messages"]["loanEvent"]["examples"][0]["payload"]
+    assert set(example) == set(payload["properties"])
 
 
 def test_removing_equipment_asks_the_loan_service(client, broker):
