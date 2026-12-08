@@ -45,7 +45,7 @@ docker compose down -v              # ... and also delete the data volume
 
 **Locally (Python 3.11+)**
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt     # requirements-dev.txt adds test/lint tools
 uvicorn app.main:app --reload       # DB file: data/lending.db (override with LENDING_DB)
 ```
 
@@ -89,5 +89,6 @@ Errors: 404 unknown id, 409 business-rule conflict, 422 invalid input.
 CI (GitLab pipelines for build, tests, Docker image, lint and coverage) is described in [documentation/ci.md](documentation/ci.md).
 
 ```bash
+pip install -r requirements-dev.txt
 pytest -q
 ```

@@ -7,7 +7,7 @@
     paths: [.cache/pip]
   before_script:
     - python --version
-    - pip install -r requirements.txt
+    - pip install -r requirements-dev.txt
 
 # Install dependencies and make sure every module compiles and imports.
 build:app:

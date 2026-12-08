@@ -10,7 +10,10 @@ WORKDIR /srv
 
 # dependencies first: this layer is cached until requirements.txt changes
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# patch OS packages and pip itself, then install runtime dependencies only
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY lending.py .

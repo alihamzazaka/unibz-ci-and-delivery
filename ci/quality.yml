@@ -7,7 +7,7 @@ quality:lint:
   image: python:3.13-slim
   needs: []
   before_script:
-    - pip install ruff==0.8.4
+    - pip install -r requirements-dev.txt
   script:
     - ruff check . --output-format=full
   after_script:
@@ -29,7 +29,7 @@ quality:coverage:
     key: pip-$CI_COMMIT_REF_SLUG
     paths: [.cache/pip]
   before_script:
-    - pip install -r requirements.txt pytest-cov==6.0.0
+    - pip install -r requirements-dev.txt
   script:
     - pytest --cov=app --cov-report=term --cov-report=xml:coverage.xml --cov-report=html:htmlcov --cov-fail-under=80
   coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%/'

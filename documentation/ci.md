@@ -25,7 +25,7 @@ Where the results show up in GitLab:
 Run the same checks locally:
 
 ```bash
-pip install -r requirements.txt ruff pytest-cov
+pip install -r requirements-dev.txt
 pytest -v
 ruff check .
 pytest --cov=app --cov-fail-under=80
