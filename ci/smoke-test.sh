@@ -37,8 +37,8 @@ grep -q '"equipment_name":"Smoke camera"' "$BODY" || fail "loan does not show th
 expect 409 POST /api/loans "{\"equipment_id\": $EID, \"date_from\": \"2031-01-12\", \"date_to\": \"2031-01-20\"}"
 # loan.created reached the equipment-service: the item is no longer free on those days
 for i in $(seq 1 150); do status GET "/api/equipment/search?from=2031-01-12&to=2031-01-12" >/dev/null
-  grep -q "\"id\":$EID," "$BODY" || break; sleep 0.2; done
-grep -q "\"id\":$EID," "$BODY" && fail "loan.created did not reach the equipment-service"
+  grep -Eq "\"id\":$EID[,}]" "$BODY" || break; sleep 0.2; done
+grep -Eq "\"id\":$EID[,}]" "$BODY" && fail "loan.created did not reach the equipment-service"
 echo "ok  search no longer offers the loaned item"
 expect 409 DELETE "/api/equipment/$EID"
 expect 200 PATCH "/api/equipment/$EID" '{"name": "Smoke camera 2"}'
