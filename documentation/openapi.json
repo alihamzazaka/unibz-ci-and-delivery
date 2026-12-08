@@ -1,0 +1,974 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Equipment Lending API",
+    "description": "Manage equipment and loans.\n\n* Dates are ISO `YYYY-MM-DD`; loan ranges are inclusive (a loan ending on the 15th blocks the 15th).\n* Overlapping active loans for the same item are rejected with **409 Conflict**.\n* Errors return JSON `{\"detail\": \"...\"}`: **404** unknown id, **409** business-rule conflict, **422** invalid input.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "Health check",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/equipment": {
+      "get": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "List equipment",
+        "operationId": "list_equipment_equipment_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Equipment"
+                  },
+                  "type": "array",
+                  "title": "Response List Equipment Equipment Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Add equipment",
+        "operationId": "add_equipment_equipment_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EquipmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input: missing/ill-typed field, bad date, or end date before start date"
+          }
+        }
+      }
+    },
+    "/equipment/search": {
+      "get": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Equipment available for the whole date range",
+        "operationId": "search_equipment_equipment_search_get",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Start of the range (inclusive)",
+              "examples": [
+                "2027-01-12"
+              ],
+              "title": "From"
+            },
+            "description": "Start of the range (inclusive)"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "End of the range (inclusive)",
+              "examples": [
+                "2027-01-13"
+              ],
+              "title": "To"
+            },
+            "description": "End of the range (inclusive)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Equipment"
+                  },
+                  "title": "Response Search Equipment Equipment Search Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input: missing/ill-typed field, bad date, or end date before start date"
+          }
+        }
+      }
+    },
+    "/equipment/{eid}": {
+      "get": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Get one item",
+        "operationId": "get_equipment_equipment__eid__get",
+        "parameters": [
+          {
+            "name": "eid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Equipment id",
+              "examples": [
+                1
+              ],
+              "title": "Eid"
+            },
+            "description": "Equipment id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No equipment with this id",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Equipment 7 not found"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Update equipment",
+        "operationId": "update_equipment_equipment__eid__patch",
+        "parameters": [
+          {
+            "name": "eid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Equipment id",
+              "examples": [
+                1
+              ],
+              "title": "Eid"
+            },
+            "description": "Equipment id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EquipmentPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No equipment with this id",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Equipment 7 not found"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input: missing/ill-typed field, bad date, or end date before start date"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Remove equipment",
+        "operationId": "remove_equipment_equipment__eid__delete",
+        "parameters": [
+          {
+            "name": "eid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Equipment id",
+              "examples": [
+                1
+              ],
+              "title": "Eid"
+            },
+            "description": "Equipment id"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No equipment with this id",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Equipment 7 not found"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The item has active or upcoming loans",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Equipment 1 has 1 active/upcoming loan(s); cancel them first"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loans": {
+      "get": {
+        "tags": [
+          "loans"
+        ],
+        "summary": "List loans",
+        "operationId": "list_loans_loans_get",
+        "parameters": [
+          {
+            "name": "include_cancelled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also return cancelled loans",
+              "default": false,
+              "title": "Include Cancelled"
+            },
+            "description": "Also return cancelled loans"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Loan"
+                  },
+                  "title": "Response List Loans Loans Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "loans"
+        ],
+        "summary": "Create a loan",
+        "operationId": "create_loan_loans_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Loan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No equipment with this id",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Equipment 7 not found"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Overlaps another active loan of the same equipment",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Equipment 1 is already loaned in that period (loan 3)"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input: missing/ill-typed field, bad date, or end date before start date"
+          }
+        }
+      }
+    },
+    "/loans/{lid}": {
+      "get": {
+        "tags": [
+          "loans"
+        ],
+        "summary": "Get one loan",
+        "operationId": "get_loan_loans__lid__get",
+        "parameters": [
+          {
+            "name": "lid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Loan id",
+              "examples": [
+                1
+              ],
+              "title": "Lid"
+            },
+            "description": "Loan id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Loan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No loan with this id",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Loan 7 not found"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "loans"
+        ],
+        "summary": "Change a loan",
+        "operationId": "change_loan_loans__lid__patch",
+        "parameters": [
+          {
+            "name": "lid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Loan id",
+              "examples": [
+                1
+              ],
+              "title": "Lid"
+            },
+            "description": "Loan id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Loan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No loan with this id",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Loan 7 not found"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "New dates overlap another active loan, or the loan is cancelled",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Loan 2 is cancelled"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input: missing/ill-typed field, bad date, or end date before start date"
+          }
+        }
+      }
+    },
+    "/loans/{lid}/cancel": {
+      "post": {
+        "tags": [
+          "loans"
+        ],
+        "summary": "Cancel a loan",
+        "description": "Marks the loan as cancelled (kept as history) and frees its dates.",
+        "operationId": "cancel_loan_loans__lid__cancel_post",
+        "parameters": [
+          {
+            "name": "lid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Loan id",
+              "examples": [
+                1
+              ],
+              "title": "Lid"
+            },
+            "description": "Loan id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Loan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No loan with this id",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Loan 7 not found"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Equipment": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name",
+            "examples": [
+              "Canon EOS R6"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": "",
+            "examples": [
+              "Mirrorless camera with 24-105mm lens"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "id"
+        ],
+        "title": "Equipment",
+        "examples": [
+          {
+            "description": "Mirrorless camera with 24-105mm lens",
+            "id": 1,
+            "name": "Canon EOS R6"
+          }
+        ]
+      },
+      "EquipmentIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name",
+            "examples": [
+              "Canon EOS R6"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": "",
+            "examples": [
+              "Mirrorless camera with 24-105mm lens"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "EquipmentIn"
+      },
+      "EquipmentPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "title": "EquipmentPatch",
+        "description": "Only the fields that are sent are changed.",
+        "examples": [
+          {
+            "description": "Camera body only"
+          }
+        ]
+      },
+      "Error": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Error",
+        "description": "Body of every 404/409 error (and of 422 errors raised by business checks)."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Loan": {
+        "properties": {
+          "equipment_id": {
+            "type": "integer",
+            "title": "Equipment Id",
+            "examples": [
+              1
+            ]
+          },
+          "borrower": {
+            "type": "string",
+            "title": "Borrower",
+            "default": "",
+            "examples": [
+              "alice"
+            ]
+          },
+          "date_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Date From",
+            "description": "First day of the loan (inclusive), YYYY-MM-DD",
+            "examples": [
+              "2027-01-10"
+            ]
+          },
+          "date_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Date To",
+            "description": "Last day of the loan (inclusive), YYYY-MM-DD",
+            "examples": [
+              "2027-01-15"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`active` or `cancelled`",
+            "examples": [
+              "active"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipment_id",
+          "date_from",
+          "date_to",
+          "id",
+          "status"
+        ],
+        "title": "Loan",
+        "examples": [
+          {
+            "borrower": "alice",
+            "date_from": "2027-01-10",
+            "date_to": "2027-01-15",
+            "equipment_id": 1,
+            "id": 1,
+            "status": "active"
+          }
+        ]
+      },
+      "LoanIn": {
+        "properties": {
+          "equipment_id": {
+            "type": "integer",
+            "title": "Equipment Id",
+            "examples": [
+              1
+            ]
+          },
+          "borrower": {
+            "type": "string",
+            "title": "Borrower",
+            "default": "",
+            "examples": [
+              "alice"
+            ]
+          },
+          "date_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Date From",
+            "description": "First day of the loan (inclusive), YYYY-MM-DD",
+            "examples": [
+              "2027-01-10"
+            ]
+          },
+          "date_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Date To",
+            "description": "Last day of the loan (inclusive), YYYY-MM-DD",
+            "examples": [
+              "2027-01-15"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipment_id",
+          "date_from",
+          "date_to"
+        ],
+        "title": "LoanIn"
+      },
+      "LoanPatch": {
+        "properties": {
+          "borrower": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Borrower"
+          },
+          "date_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date From"
+          },
+          "date_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date To"
+          }
+        },
+        "type": "object",
+        "title": "LoanPatch",
+        "description": "Only the fields that are sent are changed; the new range must not overlap another active loan.",
+        "examples": [
+          {
+            "date_to": "2027-01-12"
+          }
+        ]
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "equipment",
+      "description": "Items that can be lent"
+    },
+    {
+      "name": "loans",
+      "description": "Loans of an item for a date range"
+    },
+    {
+      "name": "meta",
+      "description": "Service status"
+    }
+  ]
+}

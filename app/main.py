@@ -5,10 +5,10 @@ from typing import Optional
 
 import os
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Path, Query, Response
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import db
 
@@ -20,19 +20,23 @@ class EquipmentIn(BaseModel):
 
 
 class EquipmentPatch(BaseModel):
+    """Only the fields that are sent are changed."""
+    model_config = ConfigDict(json_schema_extra={"examples": [{"description": "Camera body only"}]})
     name: Optional[str] = Field(None, min_length=1)
     description: Optional[str] = None
 
 
 class Equipment(EquipmentIn):
+    model_config = ConfigDict(json_schema_extra={"examples": [
+        {"id": 1, "name": "Canon EOS R6", "description": "Mirrorless camera with 24-105mm lens"}]})
     id: int
 
 
 class LoanIn(BaseModel):
-    equipment_id: int
+    equipment_id: int = Field(examples=[1])
     borrower: str = Field("", examples=["alice"])
-    date_from: date
-    date_to: date
+    date_from: date = Field(description="First day of the loan (inclusive), YYYY-MM-DD", examples=["2027-01-10"])
+    date_to: date = Field(description="Last day of the loan (inclusive), YYYY-MM-DD", examples=["2027-01-15"])
 
     @model_validator(mode="after")
     def check_range(self):
@@ -42,14 +46,38 @@ class LoanIn(BaseModel):
 
 
 class LoanPatch(BaseModel):
+    """Only the fields that are sent are changed; the new range must not overlap another active loan."""
+    model_config = ConfigDict(json_schema_extra={"examples": [{"date_to": "2027-01-12"}]})
     borrower: Optional[str] = None
     date_from: Optional[date] = None
     date_to: Optional[date] = None
 
 
 class Loan(LoanIn):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "id": 1, "equipment_id": 1, "borrower": "alice",
+        "date_from": "2027-01-10", "date_to": "2027-01-15", "status": "active"}]})
     id: int
-    status: str
+    status: str = Field(description="`active` or `cancelled`", examples=["active"])
+
+
+class Error(BaseModel):
+    """Body of every 404/409 error (and of 422 errors raised by business checks)."""
+    detail: str
+
+
+def _err(code: int, description: str, example: str) -> dict:
+    return {code: {"model": Error, "description": description,
+                   "content": {"application/json": {"example": {"detail": example}}}}}
+
+
+E404_EQ = _err(404, "No equipment with this id", "Equipment 7 not found")
+E404_LOAN = _err(404, "No loan with this id", "Loan 7 not found")
+E409_OVERLAP = _err(409, "Overlaps another active loan of the same equipment",
+                    "Equipment 1 is already loaned in that period (loan 3)")
+E422 = {422: {"description": "Invalid input: missing/ill-typed field, bad date, or end date before start date"}}
+EID = Path(description="Equipment id", examples=[1])
+LID = Path(description="Loan id", examples=[1])
 
 
 # ---------- helpers ----------
@@ -93,7 +121,17 @@ async def lifespan(_app):
 app = FastAPI(
     title="Equipment Lending API",
     version="1.0.0",
-    description="Manage equipment and loans. Overlapping loans for the same item are rejected (409).",
+    description=(
+        "Manage equipment and loans.\n\n"
+        "* Dates are ISO `YYYY-MM-DD`; loan ranges are inclusive (a loan ending on the 15th blocks the 15th).\n"
+        "* Overlapping active loans for the same item are rejected with **409 Conflict**.\n"
+        "* Errors return JSON `{\"detail\": \"...\"}`: **404** unknown id, **409** business-rule conflict, "
+        "**422** invalid input."),
+    openapi_tags=[
+        {"name": "equipment", "description": "Items that can be lent"},
+        {"name": "loans", "description": "Loans of an item for a date range"},
+        {"name": "meta", "description": "Service status"},
+    ],
     lifespan=lifespan,
 )
 
@@ -107,21 +145,24 @@ def root():
     return RedirectResponse("/ui/")
 
 
-@app.get("/health", tags=["meta"])
+@app.get("/health", tags=["meta"], summary="Health check")
 def health():
     return {"status": "ok"}
 
 
 # ----- equipment -----
-@app.get("/equipment", response_model=list[Equipment], tags=["equipment"])
+@app.get("/equipment", response_model=list[Equipment], tags=["equipment"], summary="List equipment")
 def list_equipment():
     with db.connect() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM equipment ORDER BY id")]
 
 
 @app.get("/equipment/search", response_model=list[Equipment], tags=["equipment"],
-         summary="Equipment available for the whole date range")
-def search_equipment(date_from: date = Query(..., alias="from"), date_to: date = Query(..., alias="to")):
+         summary="Equipment available for the whole date range", responses={**E422})
+def search_equipment(
+    date_from: date = Query(..., alias="from", description="Start of the range (inclusive)", examples=["2027-01-12"]),
+    date_to: date = Query(..., alias="to", description="End of the range (inclusive)", examples=["2027-01-13"]),
+):
     if date_to < date_from:
         raise HTTPException(422, "'to' must be on or after 'from'")
     with db.connect() as conn:
@@ -135,21 +176,24 @@ def search_equipment(date_from: date = Query(..., alias="from"), date_to: date =
         return [dict(r) for r in rows]
 
 
-@app.get("/equipment/{eid}", response_model=Equipment, tags=["equipment"])
-def get_equipment(eid: int):
+@app.get("/equipment/{eid}", response_model=Equipment, tags=["equipment"], summary="Get one item",
+         responses={**E404_EQ})
+def get_equipment(eid: int = EID):
     with db.connect() as conn:
         return dict(_equipment_or_404(conn, eid))
 
 
-@app.post("/equipment", response_model=Equipment, status_code=201, tags=["equipment"])
+@app.post("/equipment", response_model=Equipment, status_code=201, tags=["equipment"], summary="Add equipment",
+          responses={**E422})
 def add_equipment(body: EquipmentIn):
     with db.connect() as conn:
         cur = conn.execute("INSERT INTO equipment (name, description) VALUES (?, ?)", (body.name, body.description))
         return dict(_equipment_or_404(conn, cur.lastrowid))
 
 
-@app.patch("/equipment/{eid}", response_model=Equipment, tags=["equipment"])
-def update_equipment(eid: int, body: EquipmentPatch):
+@app.patch("/equipment/{eid}", response_model=Equipment, tags=["equipment"], summary="Update equipment",
+           responses={**E404_EQ, **E422})
+def update_equipment(body: EquipmentPatch, eid: int = EID):
     with db.connect() as conn:
         cur = dict(_equipment_or_404(conn, eid))
         cur.update(body.model_dump(exclude_none=True))
@@ -158,8 +202,10 @@ def update_equipment(eid: int, body: EquipmentPatch):
         return cur
 
 
-@app.delete("/equipment/{eid}", status_code=204, tags=["equipment"])
-def remove_equipment(eid: int):
+@app.delete("/equipment/{eid}", status_code=204, tags=["equipment"], summary="Remove equipment",
+            responses={**E404_EQ, **_err(409, "The item has active or upcoming loans",
+                                         "Equipment 1 has 1 active/upcoming loan(s); cancel them first")})
+def remove_equipment(eid: int = EID):
     with db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _equipment_or_404(conn, eid)
@@ -176,21 +222,21 @@ def remove_equipment(eid: int):
 
 
 # ----- loans -----
-@app.get("/loans", response_model=list[Loan], tags=["loans"])
-def list_loans(include_cancelled: bool = False):
+@app.get("/loans", response_model=list[Loan], tags=["loans"], summary="List loans")
+def list_loans(include_cancelled: bool = Query(False, description="Also return cancelled loans")):
     sql = "SELECT * FROM loan" + ("" if include_cancelled else " WHERE status = 'active'") + " ORDER BY id"
     with db.connect() as conn:
         return [_loan(r) for r in conn.execute(sql)]
 
 
-@app.get("/loans/{lid}", response_model=Loan, tags=["loans"])
-def get_loan(lid: int):
+@app.get("/loans/{lid}", response_model=Loan, tags=["loans"], summary="Get one loan", responses={**E404_LOAN})
+def get_loan(lid: int = LID):
     with db.connect() as conn:
         return _loan(_loan_or_404(conn, lid))
 
 
-@app.post("/loans", response_model=Loan, status_code=201, tags=["loans"],
-          responses={409: {"description": "Overlaps an existing loan"}})
+@app.post("/loans", response_model=Loan, status_code=201, tags=["loans"], summary="Create a loan",
+          responses={**E404_EQ, **E409_OVERLAP, **E422})
 def create_loan(body: LoanIn):
     with db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -207,9 +253,10 @@ def create_loan(body: LoanIn):
         return _loan(_loan_or_404(conn, cur.lastrowid))
 
 
-@app.patch("/loans/{lid}", response_model=Loan, tags=["loans"],
-           responses={409: {"description": "New dates overlap an existing loan"}})
-def change_loan(lid: int, body: LoanPatch):
+@app.patch("/loans/{lid}", response_model=Loan, tags=["loans"], summary="Change a loan",
+           responses={**E404_LOAN, **_err(409, "New dates overlap another active loan, or the loan is cancelled",
+                                          "Loan 2 is cancelled"), **E422})
+def change_loan(body: LoanPatch, lid: int = LID):
     with db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         try:
@@ -231,8 +278,10 @@ def change_loan(lid: int, body: LoanPatch):
         return _loan(_loan_or_404(conn, lid))
 
 
-@app.post("/loans/{lid}/cancel", response_model=Loan, tags=["loans"])
-def cancel_loan(lid: int):
+@app.post("/loans/{lid}/cancel", response_model=Loan, tags=["loans"], summary="Cancel a loan",
+          description="Marks the loan as cancelled (kept as history) and frees its dates.",
+          responses={**E404_LOAN})
+def cancel_loan(lid: int = LID):
     with db.connect() as conn:
         _loan_or_404(conn, lid)
         conn.execute("UPDATE loan SET status = 'cancelled' WHERE id = ?", (lid,))

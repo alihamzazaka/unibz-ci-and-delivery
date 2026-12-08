@@ -76,3 +76,32 @@ def test_data_persists_across_restart(client, tmp_path):
 def test_web_ui_is_served(client):
     r = client.get("/", follow_redirects=True)
     assert r.status_code == 200 and "Equipment" in r.text and "text/html" in r.headers["content-type"]
+
+
+def test_cancel_frees_dates_and_cancelled_loan_is_locked(client):
+    eid = add(client)
+    lid = loan(client, eid, "2030-04-01", "2030-04-05").json()["id"]
+    assert loan(client, eid, "2030-04-03", "2030-04-04").status_code == 409
+    client.post(f"/loans/{lid}/cancel")
+    assert loan(client, eid, "2030-04-03", "2030-04-04").status_code == 201   # dates are free again
+    assert client.patch(f"/loans/{lid}", json={"borrower": "bob"}).status_code == 409   # cancelled
+    assert len(client.get("/loans", params={"include_cancelled": True}).json()) == 2
+
+
+def test_input_rules(client):
+    eid = add(client)
+    lid = loan(client, eid, "2030-05-01", "2030-05-05").json()["id"]
+    assert client.post("/equipment", json={"name": ""}).status_code == 422          # name required
+    assert client.patch(f"/loans/{lid}", json={"date_to": "2030-04-30"}).status_code == 422   # end before start
+    r = client.get("/equipment/search", params={"from": "2030-05-10", "to": "2030-05-01"})
+    assert r.status_code == 422
+    r = client.get("/loans/999")
+    assert r.status_code == 404 and r.json() == {"detail": "Loan 999 not found"}
+
+
+def test_openapi_spec_file_is_current(client):
+    import json
+    from pathlib import Path
+    spec = json.loads((Path(__file__).parent.parent / "documentation" / "openapi.json").read_text(encoding="utf-8"))
+    assert spec == client.get("/openapi.json").json(), "run: python tools/export_openapi.py"
+    assert "409" in spec["paths"]["/loans"]["post"]["responses"]
