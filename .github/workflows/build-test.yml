@@ -19,7 +19,7 @@ jobs:
       - name: Build (compile and import)
         run: |
           python -m compileall -q app lending.py
-          python -c "import app.main"
+          python -c "from app import equipment_service, loan_service"
           python lending.py --help
       - name: Unit tests
         run: pytest -v --junitxml=report.xml
@@ -39,10 +39,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Docker image
-        run: docker build -t equipment-lending:${{ github.sha }} .
-      - name: Smoke-test the container
-        run: |
-          docker run -d --name app -p 8000:8000 equipment-lending:${{ github.sha }}
-          for i in $(seq 1 20); do curl -fs http://localhost:8000/health && exit 0; sleep 1; done
-          docker logs app; exit 1
+      - name: Build the Docker images (gateway, frontend, two services)
+        run: docker compose build
+      - name: Start the stack
+        run: docker compose up -d
+      - name: Smoke test through the gateway
+        run: bash ci/smoke-test.sh http://localhost:8010
+      - name: Logs
+        if: always()
+        run: docker compose ps && docker compose logs --no-color | tail -100
+      - name: Stop
+        if: always()
+        run: docker compose down -v

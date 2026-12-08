@@ -1,4 +1,7 @@
-"""SQLite persistence. The DB file survives restarts (set LENDING_DB to change location)."""
+"""SQLite persistence shared by both services (same file on the same Docker volume).
+
+The DB file survives restarts (set LENDING_DB to change location).
+"""
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -31,7 +34,8 @@ def init_db() -> None:
 @contextmanager
 def connect():
     # isolation_level=None + explicit BEGIN IMMEDIATE in writers -> overlap check and insert are atomic
-    conn = sqlite3.connect(DB_PATH, isolation_level=None)
+    # timeout: two containers write to the same file, so wait for the other one's lock instead of failing
+    conn = sqlite3.connect(DB_PATH, isolation_level=None, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     try:

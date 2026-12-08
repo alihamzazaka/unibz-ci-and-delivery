@@ -10,7 +10,7 @@ and includes two pipeline definitions:
 
 | File | Jobs | Purpose |
 |------|------|---------|
-| [`ci/build-test.yml`](../ci/build-test.yml) | `build:app`, `build:docker-image`, `test:unit` | install and import the app, build the Docker image (Kaniko, no daemon needed), run the pytest unit tests |
+| [`ci/build-test.yml`](../ci/build-test.yml) | `build:app`, `build:docker-image` (×3: backend, frontend, gateway), `test:unit`, `test:nginx-config` | install and import both services, build the three Docker images (Kaniko, no daemon needed), run the pytest unit tests, check the nginx configs |
 | [`ci/quality.yml`](../ci/quality.yml) | `quality:lint`, `quality:coverage` | ruff static analysis ([`ruff.toml`](../ruff.toml)), test coverage with an 80 % minimum |
 
 Where the results show up in GitLab:
@@ -19,8 +19,10 @@ Where the results show up in GitLab:
 - Coverage percentage on the `quality:coverage` job and in merge requests;
   the HTML report is downloadable from the job artifacts (`htmlcov/`).
 - Lint findings in the merge request Code Quality widget and job log.
-- The built image is kept for a day as the `image.tar` artifact
-  (`docker load -i image.tar`).
+- The built images are kept for a day as `image-<name>.tar` artifacts
+  (`docker load -i image-backend.tar`).
+- GitHub Actions also starts the whole stack with Docker Compose and runs
+  [`ci/smoke-test.sh`](../ci/smoke-test.sh) through the gateway.
 
 Run the same checks locally:
 

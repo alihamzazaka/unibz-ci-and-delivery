@@ -1,14 +1,25 @@
 # Equipment Lending (CI & Delivery – Project 2)
 
 Backend for lending equipment: manage equipment, create/change/cancel loans, search equipment
-available in a date range, and reject overlapping loans. REST API (FastAPI), web application and
+available in a date range, and reject overlapping loans. Web application, REST API (FastAPI) and
 command-line client; data is stored in SQLite so it survives restarts.
+
+## Architecture (microservices)
+```
+browser / CLI ──> gateway (nginx, :8010) ──┬──> frontend           (web page)
+                                           ├──> equipment-service  /api/equipment…
+                                           └──> loan-service       /api/loans…
+                        equipment-service + loan-service share one SQLite DB (volume lending-data)
+```
+The frontend always calls the same address (`/api/...`); only the gateway knows which service
+answers. Details, routing table and the message-queue next step:
+[documentation/architecture.md](documentation/architecture.md).
 
 Domain concept map: [documentation/domain-concept-map.md](documentation/domain-concept-map.md)
 
 ## Web application
-Open **http://localhost:8010/** after starting the app. It is a single page served by the same
-container and talks to the REST API:
+Open **http://localhost:8010/** after starting the app. It is a single page served by the
+`frontend` container through the gateway, and talks to the REST API under `/api`:
 
 ![Equipment page](documentation/web-ui.png)
 ![Availability search and 30-day schedule](documentation/web-ui-schedule.png)
@@ -38,16 +49,15 @@ cd equipment-lending
 
 # start (builds the image, creates the data volume, runs in the background)
 docker compose up -d --build
-docker compose ps                   # STATUS becomes "(healthy)" after a few seconds
+docker compose ps                   # 4 containers; the two services become "(healthy)"
 ```
 
 | What | Address |
 |---|---|
 | **Web application** | **http://localhost:8010/** |
-| REST API | http://localhost:8010/equipment, http://localhost:8010/loans |
-| API docs (Swagger UI, try requests) | http://localhost:8010/docs |
-| API docs (ReDoc) | http://localhost:8010/redoc |
-| OpenAPI specification | http://localhost:8010/openapi.json (copy in [documentation/openapi.json](documentation/openapi.json)) |
+| REST API (through the gateway) | http://localhost:8010/api/equipment, http://localhost:8010/api/loans |
+| API docs (Swagger UI, try requests) | http://localhost:8010/api/docs |
+| OpenAPI specifications | http://localhost:8010/api/openapi/equipment.json, http://localhost:8010/api/openapi/loans.json |
 
 ```bash
 # stop
@@ -69,14 +79,18 @@ Notes
 - Port 8010 busy? `API_PORT=9000 docker compose up -d` (PowerShell: `$env:API_PORT=9000` first), then use http://localhost:9000/.
 - Data is stored in SQLite in the named Docker volume `lending-data` (mounted at `/data`), so it survives
   `down`/`up`, restarts and image rebuilds. Only `down -v` deletes it.
-- Logs: `docker compose logs -f api`.
-- The CLI is inside the image too: `docker compose exec api python lending.py equipment list`.
+- Only the gateway publishes a port; frontend and services are reachable only through it.
+- Logs: `docker compose logs -f` (one service: `docker compose logs -f loan-service`).
+- The CLI is inside the backend image too: `docker compose exec loan-service python lending.py equipment list`.
+- End-to-end check of the running stack: `bash ci/smoke-test.sh` (Git Bash on Windows).
 - Details and how each Docker concept is used: [documentation/docker.md](documentation/docker.md).
 
-**Without Docker (Python 3.11+)**
+**Without Docker (Python 3.11+, for API development only)** – each service on its own port, no gateway
+or web page:
 ```bash
-pip install -r requirements.txt     # requirements-dev.txt adds test/lint tools
-uvicorn app.main:app --port 8010    # DB file: data/lending.db (override with LENDING_DB)
+pip install -r requirements.txt
+uvicorn app.equipment_service:app --port 8001     # http://localhost:8001/equipment
+uvicorn app.loan_service:app --port 8002          # http://localhost:8002/loans   (same data/lending.db)
 ```
 
 ## Try the commands
@@ -94,17 +108,20 @@ python lending.py loan list
 python lending.py loan cancel 1
 python lending.py equipment remove 2
 ```
-Inside Docker: `docker compose exec api python lending.py equipment list`.
-Point the CLI elsewhere with `LENDING_API_URL=http://host:port`.
+The CLI talks to the gateway (`http://localhost:8010/api`), like the web page.
+Inside Docker: `docker compose exec loan-service python lending.py equipment list`.
+Point the CLI elsewhere with `LENDING_API_URL=http://host:port/api`.
 
 ## REST API
+All paths are under `/api` on the gateway (e.g. `GET http://localhost:8010/api/equipment`).
+
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/equipment` | list equipment |
+| GET | `/equipment` | list equipment (equipment-service) |
 | POST | `/equipment` | add (`name`, `description`) |
 | GET / PATCH / DELETE | `/equipment/{id}` | view / update / remove (409 if it has active or upcoming loans) |
 | GET | `/equipment/search?from=DATE&to=DATE` | equipment free for the whole range |
-| GET | `/loans` | list active loans (`?include_cancelled=true` for all) |
+| GET | `/loans` | list active loans, `?include_cancelled=true` for all (loan-service) |
 | POST | `/loans` | create (`equipment_id`, `date_from`, `date_to`, `borrower`) – 409 on overlap |
 | GET / PATCH | `/loans/{id}` | view / change dates or borrower – 409 on overlap |
 | POST | `/loans/{id}/cancel` | cancel (kept as history, frees the dates) |
@@ -112,14 +129,16 @@ Point the CLI elsewhere with `LENDING_API_URL=http://host:port`.
 Dates are ISO `YYYY-MM-DD`; ranges are inclusive (a loan ending on the 15th blocks the 15th).
 Errors return `{"detail": "..."}`: 404 unknown id, 409 business-rule conflict, 422 invalid input.
 
-The full **OpenAPI 3.1 specification** (every endpoint with its parameters, request/response examples
-and error responses) is [documentation/openapi.json](documentation/openapi.json); browse it at
-http://localhost:8010/docs. Regenerate it after changing the API with `python tools/export_openapi.py`
-(a unit test fails if it is out of date).
+Each service has its own **OpenAPI 3.1 specification** (every endpoint with its parameters,
+request/response examples and error responses):
+[documentation/openapi-equipment.json](documentation/openapi-equipment.json) and
+[documentation/openapi-loans.json](documentation/openapi-loans.json); browse both from
+http://localhost:8010/api/docs. Regenerate them after changing the API with
+`python tools/export_openapi.py` (a unit test fails if they are out of date).
 
 Example:
 ```bash
-curl -X POST http://localhost:8010/loans -H "Content-Type: application/json" -d '{"equipment_id": 1, "borrower": "alice", "date_from": "2027-01-10", "date_to": "2027-01-15"}'
+curl -X POST http://localhost:8010/api/loans -H "Content-Type: application/json" -d '{"equipment_id": 1, "borrower": "alice", "date_from": "2027-01-10", "date_to": "2027-01-15"}'
 # 201 {"equipment_id":1,"borrower":"alice","date_from":"2027-01-10","date_to":"2027-01-15","id":1,"status":"active"}
 # same dates again -> 409 {"detail":"Equipment 1 is already loaned in that period (loan 1)"}
 ```
@@ -131,5 +150,7 @@ CI (GitLab pipelines for build, tests, Docker image, lint and coverage) is descr
 Unit tests cover the key rules: overlapping loans rejected (inclusive dates, adjacent loans allowed),
 changing a loan ignores its own range, cancelling frees the dates and locks the loan, equipment with
 upcoming loans cannot be removed, input validation (404/422), availability search, data persisting
-across restarts, the web page being served, and the OpenAPI file matching the code.
+across restarts, both services sharing one database, each service identifying itself, the frontend
+calling only `/api` on the gateway, the gateway routing every resource, and the OpenAPI files
+matching the code.
 Commands to run them: see [Quick start](#quick-start-from-a-fresh-checkout).

@@ -1,16 +1,42 @@
 import importlib
+import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+ROOT = Path(__file__).parent.parent
+
+
+class Gateway:
+    """Test stand-in for the nginx gateway: sends each request to the service that owns the URL.
+
+    Tests call the same paths the frontend uses behind /api (e.g. /equipment, /loans/1).
+    """
+
+    def __init__(self, equipment, loans):
+        self.routes = {"/equipment": equipment, "/loans": loans}
+
+    def _client(self, path):
+        return next(c for prefix, c in self.routes.items() if path.startswith(prefix))
+
+    def __getattr__(self, method):  # get, post, patch, delete
+        return lambda path, **kw: getattr(self._client(path), method)(path, **kw)
+
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def services(tmp_path, monkeypatch):
     monkeypatch.setenv("LENDING_DB", str(tmp_path / "test.db"))
-    from app import db, main
-    importlib.reload(db); importlib.reload(main)
-    with TestClient(main.app) as c:
-        yield c
+    from app import common, db, equipment_service, loan_service
+    for m in (db, common, equipment_service, loan_service):
+        importlib.reload(m)
+    with TestClient(equipment_service.app) as eq, TestClient(loan_service.app) as lo:
+        yield eq, lo
+
+
+@pytest.fixture
+def client(services):
+    return Gateway(*services)
 
 
 def add(c, name="Drill"):
@@ -66,16 +92,48 @@ def test_validation(client):
     assert client.delete(f"/equipment/{eid}").status_code == 409  # has upcoming loan
 
 
-def test_data_persists_across_restart(client, tmp_path):
+def test_data_persists_across_restart(client):
     add(client, "Projector")
-    from app import main
-    with TestClient(main.app) as c2:  # new app lifecycle, same DB file
+    from app import equipment_service
+    with TestClient(equipment_service.app) as c2:  # new app lifecycle, same DB file
         assert c2.get("/equipment").json()[0]["name"] == "Projector"
 
 
-def test_web_ui_is_served(client):
-    r = client.get("/", follow_redirects=True)
-    assert r.status_code == 200 and "Equipment" in r.text and "text/html" in r.headers["content-type"]
+def test_services_share_one_database(services):
+    eq, lo = services
+    eid = eq.post("/equipment", json={"name": "Drill"}).json()["id"]
+    assert lo.post("/loans", json={"equipment_id": eid, "date_from": "2030-06-01", "date_to": "2030-06-02"}).status_code == 201
+    # the equipment service sees the loan written by the loan service
+    assert eq.delete(f"/equipment/{eid}").status_code == 409
+    assert eq.get("/equipment/search", params={"from": "2030-06-01", "to": "2030-06-01"}).json() == []
+
+
+def test_each_service_identifies_itself(services):
+    eq, lo = services
+    assert eq.get("/health").json() == {"status": "ok", "service": "equipment-service"}
+    assert lo.get("/loans").headers["X-Service"] == "loan-service"
+
+
+def test_frontend_only_talks_to_the_gateway():
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert 'const API_BASE = "/api"' in html and "fetch(API_BASE + path" in html
+    assert "localhost:8000" not in html and "-service" not in html   # knows nothing about the backend layout
+
+
+def test_gateway_routes_every_resource():
+    conf = (ROOT / "gateway" / "default.conf").read_text(encoding="utf-8")
+    for needle in ("location /api/equipment", "location /api/loans", "equipment-service:8000",
+                   "loan-service:8000", "frontend:8080"):
+        assert needle in conf
+
+
+@pytest.mark.parametrize("slug", ["equipment", "loans"])
+def test_openapi_spec_files_are_current(services, slug):
+    eq, lo = services
+    live = (eq if slug == "equipment" else lo).get(f"/api/openapi/{slug}.json").json()
+    spec = json.loads((ROOT / "documentation" / f"openapi-{slug}.json").read_text(encoding="utf-8"))
+    assert spec == live, "run: python tools/export_openapi.py"
+    assert spec["servers"] == [{"url": "/api", "description": "Gateway"}]
 
 
 def test_cancel_frees_dates_and_cancelled_loan_is_locked(client):
@@ -97,11 +155,3 @@ def test_input_rules(client):
     assert r.status_code == 422
     r = client.get("/loans/999")
     assert r.status_code == 404 and r.json() == {"detail": "Loan 999 not found"}
-
-
-def test_openapi_spec_file_is_current(client):
-    import json
-    from pathlib import Path
-    spec = json.loads((Path(__file__).parent.parent / "documentation" / "openapi.json").read_text(encoding="utf-8"))
-    assert spec == client.get("/openapi.json").json(), "run: python tools/export_openapi.py"
-    assert "409" in spec["paths"]["/loans"]["post"]["responses"]

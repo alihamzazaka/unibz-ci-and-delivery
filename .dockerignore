@@ -4,3 +4,9 @@ data
 __pycache__
 tests
 documentation
+frontend
+gateway
+ci
+submission
+tools
+.github

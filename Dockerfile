@@ -1,4 +1,4 @@
-# Equipment Lending API + CLI
+# Equipment Lending backend image (used by both equipment-service and loan-service) + CLI
 #
 # Multi-stage build on Chainguard's minimal Python images, which are rebuilt
 # daily and carry (near) zero known vulnerabilities:
@@ -24,11 +24,11 @@ RUN mkdir /data && chown 1000:1000 /data
 FROM cgr.dev/chainguard/python:latest
 
 # no .pyc files, logs appear immediately in `docker logs`;
-# the CLI inside the container talks to the app on its internal port 8000
+# the CLI inside the container goes through the gateway, like every other client
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LENDING_DB=/data/lending.db \
-    LENDING_API_URL=http://localhost:8000 \
+    LENDING_API_URL=http://gateway:8080/api \
     PATH="/venv/bin:$PATH"
 
 WORKDIR /srv
@@ -49,6 +49,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
 
-# the image's entrypoint is python, so this runs `python -m uvicorn ...`
+# docker-compose.yml chooses the service: app.equipment_service:app or app.loan_service:app
 ENTRYPOINT ["python", "-m", "uvicorn"]
-CMD ["app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["app.equipment_service:app", "--host", "0.0.0.0", "--port", "8000"]
