@@ -13,9 +13,10 @@ from datetime import date
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
+from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import loan_client, loan_events
+from . import tracing, loan_client, loan_events
 from .db import store
 
 SERVICE = "equipment-service"
@@ -61,6 +62,7 @@ async def lifespan(app: FastAPI):
     yield
     if app.state.consumer:
         app.state.consumer.stop()
+    tracing.flush()                               # send the last spans to Jaeger
 
 
 app = FastAPI(
@@ -83,9 +85,16 @@ app = FastAPI(
 
 @app.middleware("http")
 async def tag_response(request: Request, call_next):
+    if request.headers.get("X-Request-ID"):          # the gateway's id, searchable in Jaeger
+        trace.get_current_span().set_attribute("request.id", request.headers["X-Request-ID"])
     response = await call_next(request)
     response.headers["X-Service"] = SERVICE        # shows which container answered
+    if trace_id := tracing.current_trace_id():
+        response.headers["X-Trace-ID"] = trace_id  # open it in Jaeger: http://localhost:16686/trace/<id>
     return response
+
+
+tracing.instrument(app)   # after the middleware above, so it runs inside the request's span
 
 
 # internal: Docker's healthcheck; the gateway does not route it

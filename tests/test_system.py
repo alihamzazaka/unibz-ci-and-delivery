@@ -5,6 +5,7 @@
   to the equipment-service; tests/test_rabbitmq.py does the same with a real RabbitMQ.
 """
 from contextlib import closing
+import contextvars
 import json
 import sqlite3
 from pathlib import Path
@@ -13,11 +14,16 @@ import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind
 
 from equipment_service import loan_client, loan_events
+from equipment_service import tracing as equipment_tracing
 from equipment_service import main as equipment_main
 from equipment_service.db import store as equipment_db
 from loan_service import equipment_client, events
+from loan_service import tracing as loan_tracing
 from loan_service import main as loan_main
 from loan_service.db import store as loan_db
 
@@ -28,9 +34,10 @@ class Broker:
     def __init__(self):
         self.delivered = []
 
-    def send(self, routing_key, body):
+    def send(self, routing_key, body, headers):
+        # like RabbitMQ: the message headers (with the trace context) reach the consumer
         self.delivered.append(routing_key)
-        loan_events.apply(equipment_db, json.loads(body))
+        loan_events.handle(equipment_db, routing_key, body.encode(), dict(headers))
 
     def deliver(self):
         while events.drain_outbox(loan_db, self.send):
@@ -55,6 +62,17 @@ class Gateway:
         return call
 
 
+class Remote:
+    """A direct call into the other service, as over the network between containers: only the
+    request (with its traceparent header) crosses, not this process's current tracing context."""
+
+    def __init__(self, service):
+        self.service = service
+
+    def __getattr__(self, method):  # get, delete
+        return lambda *args, **kw: contextvars.Context().run(getattr(self.service, method), *args, **kw)
+
+
 @pytest.fixture
 def services(tmp_path, monkeypatch):
     monkeypatch.delenv("RABBITMQ_URL", raising=False)
@@ -62,8 +80,8 @@ def services(tmp_path, monkeypatch):
     monkeypatch.setattr(loan_db, "path", str(tmp_path / "loans.db"))
     with TestClient(equipment_main.app) as eq, TestClient(loan_main.app) as lo:
         # direct calls between the services reach the real other service
-        monkeypatch.setattr(equipment_client, "client", eq)
-        monkeypatch.setattr(loan_client, "client", lo)
+        monkeypatch.setattr(equipment_client, "client", Remote(eq))
+        monkeypatch.setattr(loan_client, "client", Remote(lo))
         yield eq, lo
 
 
@@ -194,3 +212,55 @@ def test_equipment_service_down_blocks_only_new_loans(client, monkeypatch):
     assert loan(client, eid, "2030-02-01", "2030-02-05").status_code == 503
     assert client.patch(f"/loans/{lid}", json={"date_to": "2030-01-06"}).status_code == 200
     assert client.post(f"/loans/{lid}/cancel").status_code == 200
+
+
+# ---------- distributed tracing across both services ----------
+
+_spans = InMemorySpanExporter()                       # stands in for Jaeger: both services report here
+for _provider in (equipment_tracing.provider, loan_tracing.provider):
+    _provider.add_span_processor(SimpleSpanProcessor(_spans))
+
+
+@pytest.fixture
+def spans():
+    _spans.clear()
+    return _spans
+
+
+def trace_of(spans, response):
+    """All spans of the trace whose id the response names, as (service, kind, name) -> span."""
+    tid = int(response.headers["X-Trace-ID"], 16)
+    return {(s.resource.attributes["service.name"], s.kind, s.name): s
+            for s in spans.get_finished_spans() if s.context.trace_id == tid}
+
+
+def test_creating_a_loan_is_one_trace_through_both_services(client, spans):
+    eid = add(client)
+    r = loan(client, eid, "2030-04-01", "2030-04-05")
+    t = trace_of(spans, r)
+    server = t["loan-service", SpanKind.SERVER, "POST /loans"]
+    call = t["loan-service", SpanKind.CLIENT, "GET equipment-service /equipment/{id}"]
+    check = t["equipment-service", SpanKind.SERVER, "GET /equipment/{eid}"]
+    publish = t["loan-service", SpanKind.PRODUCER, "loan.created publish"]
+    process = t["equipment-service", SpanKind.CONSUMER, "loan.created process"]
+    # direct call: loan-service -> equipment-service
+    assert call.parent.span_id == server.context.span_id and check.parent.span_id == call.context.span_id
+    # message: loan-service -> RabbitMQ -> equipment-service
+    assert publish.parent.span_id == server.context.span_id and process.parent.span_id == publish.context.span_id
+    assert {svc for svc, _, _ in t} == {"loan-service", "equipment-service"}
+
+
+def test_removing_an_item_is_one_trace_through_both_services(client, spans):
+    eid = add(client)
+    lid = loan(client, eid, "2000-01-01", "2000-01-02").json()["id"]    # a past loan: removed with the item
+    r = client.delete(f"/equipment/{eid}")
+    assert r.status_code == 204
+    t = trace_of(spans, r)
+    server = t["equipment-service", SpanKind.SERVER, "DELETE /equipment/{eid}"]
+    call = t["equipment-service", SpanKind.CLIENT, "DELETE loan-service /internal/equipment/{id}/loans"]
+    release = t["loan-service", SpanKind.SERVER, "DELETE /internal/equipment/{eid}/loans"]
+    publish = t["loan-service", SpanKind.PRODUCER, "loan.deleted publish"]
+    process = t["equipment-service", SpanKind.CONSUMER, "loan.deleted process"]
+    assert call.parent.span_id == server.context.span_id and release.parent.span_id == call.context.span_id
+    assert publish.parent.span_id == release.context.span_id and process.parent.span_id == publish.context.span_id
+    assert publish.attributes["loan.id"] == lid

@@ -17,6 +17,9 @@ search, so it keeps its own copy, updated from these events (see its loan_events
   broker returns the message and it stays in the outbox until it can be delivered.
 * If RabbitMQ is down the API keeps working; the events wait in the outbox and the
   publisher reconnects with back-off.
+* Tracing: publish() stores the trace context of the request in the outbox row; sending the
+  event is a PRODUCER span in that trace, and its context goes along in the message headers,
+  so the equipment-service's processing joins the same trace (even if the event waited).
 """
 import json
 import logging
@@ -25,7 +28,10 @@ import threading
 import time
 from typing import Callable
 
+from opentelemetry.trace import SpanKind
+
 from .db import Database
+from .tracing import extract, inject, tracer
 
 EXCHANGE = "lending.events"
 log = logging.getLogger("uvicorn.error")
@@ -34,7 +40,8 @@ logging.getLogger("pika").setLevel(logging.CRITICAL)
 
 def publish(conn, routing_key: str, loan: dict) -> None:
     """Record an event; call inside the transaction that makes the change."""
-    conn.execute("INSERT INTO outbox (routing_key, body) VALUES (?, ?)", (routing_key, json.dumps(loan)))
+    conn.execute("INSERT INTO outbox (routing_key, body, trace_context) VALUES (?, ?, ?)",
+                 (routing_key, json.dumps(loan), json.dumps(inject({}))))
 
 
 def pending(store: Database) -> int:
@@ -42,14 +49,24 @@ def pending(store: Database) -> int:
         return conn.execute("SELECT COUNT(*) FROM outbox WHERE published_at IS NULL").fetchone()[0]
 
 
-def drain_outbox(store: Database, send: Callable[[str, str], None], batch: int = 100) -> int:
-    """Pass unsent events, oldest first, to send(routing_key, body); a row is marked as sent
-    only after send() returned, so nothing is lost if sending fails. Returns the count."""
+def drain_outbox(store: Database, send: Callable[[str, str, dict], None], batch: int = 100) -> int:
+    """Pass unsent events, oldest first, to send(routing_key, body, headers); a row is marked as
+    sent only after send() returned, so nothing is lost if sending fails. Returns the count.
+    Each send is a PRODUCER span in the trace of the request that caused the event; headers
+    carry that span's context to the consumer."""
     with store.connect() as conn:
-        rows = conn.execute("SELECT id, routing_key, body FROM outbox WHERE published_at IS NULL "
+        rows = conn.execute("SELECT id, routing_key, body, trace_context FROM outbox WHERE published_at IS NULL "
                             "ORDER BY id LIMIT ?", (batch,)).fetchall()
         for r in rows:
-            send(r["routing_key"], r["body"])
+            parent = extract(json.loads(r["trace_context"] or "{}"))
+            with tracer.start_as_current_span(
+                    f"{r['routing_key']} publish", context=parent, kind=SpanKind.PRODUCER,
+                    attributes={"messaging.system": "rabbitmq", "messaging.operation.type": "send",
+                                "messaging.destination.name": EXCHANGE,
+                                "messaging.rabbitmq.destination.routing_key": r["routing_key"],
+                                "messaging.message.id": str(r["id"]),
+                                "loan.id": json.loads(r["body"]).get("id")}):
+                send(r["routing_key"], r["body"], inject({}))
             conn.execute("UPDATE outbox SET published_at = CURRENT_TIMESTAMP WHERE id = ?", (r["id"],))
         conn.execute("DELETE FROM outbox WHERE published_at < datetime('now', '-7 days')")
     return len(rows)
@@ -90,9 +107,9 @@ class Publisher(threading.Thread):
             ch.confirm_delivery()          # basic_publish returns only once the broker has the message
             self.connected = True
             log.info("loan-service: connected to the message broker, publishing to %s", EXCHANGE)
-            props = pika.BasicProperties(content_type="application/json", delivery_mode=2, app_id="loan-service")
-
-            def send(key: str, body: str) -> None:
+            def send(key: str, body: str, headers: dict) -> None:
+                props = pika.BasicProperties(content_type="application/json", delivery_mode=2,
+                                             app_id="loan-service", headers=headers)   # traceparent
                 ch.basic_publish(EXCHANGE, key, body, properties=props, mandatory=True)
 
             while not self.stopping.is_set():

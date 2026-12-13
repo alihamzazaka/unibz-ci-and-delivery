@@ -25,11 +25,12 @@ CREATE TABLE IF NOT EXISTS loan (
 -- Transactional outbox: an event is written in the same transaction as the change it
 -- describes, then sent by the publisher thread. If RabbitMQ is down, events wait here.
 CREATE TABLE IF NOT EXISTS outbox (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    routing_key  TEXT NOT NULL,
-    body         TEXT NOT NULL,
-    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    published_at TEXT
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    routing_key   TEXT NOT NULL,
+    body          TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    published_at  TEXT,
+    trace_context TEXT                      -- traceparent of the request that caused the event
 );
 -- Written in the same transaction that releases an item for removal (main.release_equipment),
 -- read in the transaction that creates a loan: so a loan can never be saved for an item that
@@ -59,6 +60,9 @@ class Database:
             conn.executescript(SCHEMA)
             for table in OBSOLETE:
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
+            # databases from before checkpoint 7 have no trace_context column yet
+            if "trace_context" not in {r[1] for r in conn.execute("PRAGMA table_info(outbox)")}:
+                conn.execute("ALTER TABLE outbox ADD COLUMN trace_context TEXT")
 
     @contextmanager
     def connect(self):

@@ -36,6 +36,21 @@ def test_compose_gives_each_service_its_own_image_and_volume():
     assert volumes == ["equipment-data", "loan-data"]
 
 
+def test_every_service_sends_its_traces_to_jaeger():
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    assert compose["jaeger"]["image"].startswith("jaegertracing/jaeger:2")
+    for service in SERVICES:
+        assert compose[service]["environment"]["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://jaeger:4318"
+        requirements = (ROOT / "services" / service / "requirements.txt").read_text(encoding="utf-8")
+        assert "opentelemetry-sdk==" in requirements and "opentelemetry-exporter-otlp-proto-http==" in requirements
+        assert "tracing.instrument(app)" in code_of(service)
+    nginx = (ROOT / "gateway" / "nginx.conf").read_text(encoding="utf-8")
+    for needle in ("load_module modules/ngx_otel_module.so;", "endpoint jaeger:4317;",
+                   "otel_trace_context propagate;", "otel_service_name gateway;"):
+        assert needle in nginx
+    assert "-otel" in (ROOT / "gateway" / "Dockerfile").read_text(encoding="utf-8")
+
+
 def test_frontend_only_talks_to_the_gateway():
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     assert 'const API_BASE = "/api"' in html and "fetch(API_BASE + path" in html

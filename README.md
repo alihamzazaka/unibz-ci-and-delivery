@@ -18,6 +18,11 @@ answers. Each service is a separate project in [`services/`](services/) with its
 equipment-service as events through RabbitMQ; the rare actions on equipment (does an item exist?
 may it be removed?) are direct HTTP calls with a timeout.
 Details, routing table, events and failure behaviour: [documentation/architecture.md](documentation/architecture.md).
+Every request is traced through the gateway, both services and RabbitMQ, and shown in **Jaeger**
+(http://localhost:16686/): [documentation/tracing.md](documentation/tracing.md).
+
+![A trace of POST /api/loans in Jaeger](documentation/jaeger-trace.png)
+
 Code review of the design (service boundaries, communication, data ownership, independence):
 [documentation/code-review.md](documentation/code-review.md).
 
@@ -55,7 +60,7 @@ cd equipment-lending
 
 # start (builds the images, creates the data volumes, runs in the background)
 docker compose up -d --build
-docker compose ps                   # 5 containers; rabbitmq and the two services become "(healthy)"
+docker compose ps                   # 6 containers; rabbitmq and the two services become "(healthy)"
 ```
 
 | What | Address |
@@ -65,6 +70,7 @@ docker compose ps                   # 5 containers; rabbitmq and the two service
 | API docs (Swagger UI, try requests) | http://localhost:8010/api/docs |
 | OpenAPI specifications | http://localhost:8010/api/openapi/equipment.json, http://localhost:8010/api/openapi/loans.json |
 | RabbitMQ management UI (queues, message rates) | http://localhost:15672/ – user `lending`, password `lending` |
+| **Jaeger UI (traces through all services)** | **http://localhost:16686/** – Search → Service `gateway` → Find Traces; or `/trace/<X-Trace-ID of a response>` |
 
 ```bash
 # stop
@@ -94,7 +100,8 @@ Notes
   are reachable only through the gateway.
 - Upgrading from checkpoint 5: `docker compose up -d --build --remove-orphans` keeps both databases;
   the tables the services no longer use are simply ignored.
-- Logs: `docker compose logs -f` (one service: `docker compose logs -f loan-service`).
+- Logs: `docker compose logs -f` (one service: `docker compose logs -f loan-service`). The gateway's
+  access log names the trace of each request (`trace=...`), to open it in Jaeger.
 - End-to-end check of the running stack: `bash ci/smoke-test.sh` (Git Bash on Windows).
 - Details and how each Docker concept is used: [documentation/docker.md](documentation/docker.md).
 

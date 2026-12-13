@@ -16,6 +16,8 @@ service keeps booking_copy, a local copy of the booked dates, updated by events:
   loan event) goes to the queue lending.dead-letter.
 * Log lines name the request_id carried by the event, i.e. the HTTP request that caused it.
 * The event format is documented in documentation/asyncapi-loan-events.yaml.
+* Tracing: the message headers carry the trace context of the loan-service's PRODUCER span;
+  processing a message is a CONSUMER span in that same trace (see handle()).
 * If RabbitMQ is unreachable the API keeps working (the search may be slightly out of
   date) and the consumer reconnects with back-off.
 """
@@ -26,7 +28,10 @@ import sqlite3
 import threading
 import time
 
+from opentelemetry.trace import SpanKind
+
 from .db import Database
+from .tracing import extract, tracer
 
 EXCHANGE = "lending.events"
 DEAD_LETTER = "lending.dead-letter"
@@ -46,6 +51,28 @@ def apply(store: Database, loan: dict) -> None:
                  date_from = excluded.date_from, date_to = excluded.date_to,
                  status = excluded.status, version = excluded.version
                WHERE excluded.version > booking_copy.version""", loan)
+
+
+def handle(store: Database, routing_key: str, body: bytes, headers: dict | None) -> None:
+    """Process one loan event as a CONSUMER span that continues the producer's trace.
+    Raises if it cannot be applied (the caller decides: retry or dead-letter)."""
+    with tracer.start_as_current_span(
+            f"{routing_key} process", context=extract(headers), kind=SpanKind.CONSUMER,
+            attributes={"messaging.system": "rabbitmq", "messaging.operation.type": "process",
+                        "messaging.destination.name": f"{QUEUE_PREFIX}equipment-service.events",
+                        "messaging.rabbitmq.destination.routing_key": routing_key}) as span:
+        loan = json.loads(body)
+        span.set_attribute("loan.id", loan.get("id", -1) if isinstance(loan, dict) else -1)
+        apply(store, loan)
+
+
+def _describe(body: bytes) -> tuple:
+    """(loan id, request id) for log lines, as far as the body can be read."""
+    try:
+        loan = json.loads(body)
+        return loan.get("id"), loan.get("request_id") or "-"
+    except Exception:
+        return None, "-"
 
 
 class Consumer(threading.Thread):
@@ -96,20 +123,17 @@ class Consumer(threading.Thread):
             if conn.is_open:
                 conn.close()
 
-    def _on_message(self, ch, method, _props, body) -> None:
-        loan = {}
+    def _on_message(self, ch, method, props, body) -> None:
         try:
-            loan = json.loads(body)
-            apply(self.store, loan)
+            handle(self.store, method.routing_key, body, getattr(props, "headers", None))
         except sqlite3.OperationalError as exc:      # temporary (locked, busy): try again
             log.warning("equipment-service: %s for loan %s (request %s) not applied (%s); retrying",
-                        method.routing_key, loan.get("id"), loan.get("request_id") or "-", exc)
+                        method.routing_key, *_describe(body), exc)
             time.sleep(1)
             ch.basic_nack(method.delivery_tag, requeue=True)
         except Exception:                            # never processable: keep it aside for a human
             log.exception("equipment-service: could not process %s (request %s); moved to %s",
-                          method.routing_key, loan.get("request_id") if isinstance(loan, dict) else "-",
-                          DEAD_LETTER)
+                          method.routing_key, _describe(body)[1], DEAD_LETTER)
             ch.basic_nack(method.delivery_tag, requeue=False)
         else:
             ch.basic_ack(method.delivery_tag)

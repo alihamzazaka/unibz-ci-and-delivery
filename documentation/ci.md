@@ -10,7 +10,7 @@ and includes two pipeline definitions:
 
 | File | Jobs | Purpose |
 |------|------|---------|
-| [`ci/build-test.yml`](../ci/build-test.yml) | `build:app`, `build:docker-image` (×4: equipment-service, loan-service, frontend, gateway), `test:service` (×2: equipment-service, loan-service), `test:system`, `test:messaging`, `test:nginx-config` | install and import both services, build one Docker image per service (Kaniko, no daemon needed), test **each service on its own** (inside its folder, only its own dependencies, the other service stubbed), test both together, run the messaging test against a real RabbitMQ service container, check the nginx configs |
+| [`ci/build-test.yml`](../ci/build-test.yml) | `build:app`, `build:docker-image` (×4: equipment-service, loan-service, frontend, gateway), `test:service` (×2: equipment-service, loan-service), `test:system`, `test:messaging`, `test:nginx-config`, `test:gateway-config` | install and import both services, build one Docker image per service (Kaniko, no daemon needed), test **each service on its own** (inside its folder, only its own dependencies, the other service stubbed), test both together (including one trace through both services), run the messaging test against a real RabbitMQ service container (the trace context crosses it in the message headers), check the nginx configs (the gateway's in its OpenTelemetry image) |
 | [`ci/quality.yml`](../ci/quality.yml) | `quality:lint`, `quality:coverage` | ruff static analysis ([`ruff.toml`](../ruff.toml)), test coverage with an 80 % minimum |
 
 Where the results show up in GitLab:
@@ -24,7 +24,8 @@ Where the results show up in GitLab:
 - GitHub Actions has the same split: a `service` job per microservice (its own tests and
   `docker build` of its own folder), a `system` job with a RabbitMQ service container, and a job that
   starts the whole stack with Docker Compose and runs [`ci/smoke-test.sh`](../ci/smoke-test.sh)
-  through the gateway.
+  through the gateway; it also reads two traces back from Jaeger and checks that they go through the
+  gateway, both services and RabbitMQ.
 
 Run the same checks locally:
 

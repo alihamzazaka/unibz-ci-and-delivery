@@ -1,16 +1,19 @@
 """Unit tests of the equipment-service on its own: the loan-service is replaced by a stub and
 loan events are fed in directly, so this service can be built and tested without the other one
 (cd services/equipment-service && pytest)."""
-from contextlib import closing
 import json
 import socket
 import sqlite3
+from contextlib import closing
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind, StatusCode
 
-from equipment_service import loan_client, loan_events, main
+from equipment_service import loan_client, loan_events, main, tracing
 from equipment_service.db import Database, store
 
 
@@ -67,6 +70,29 @@ def booked(loan_id, eid, f, t, status="active", version=1):
 
 def search(c, f, t):
     return [e["id"] for e in c.get("/equipment/search", params={"from": f, "to": t}).json()]
+
+
+# ---------- tracing: spans are collected in memory instead of being sent to Jaeger ----------
+
+TRACE = "0af7651916cd43dd8448eb211c80319c"
+TRACEPARENT = f"00-{TRACE}-b7ad6b7169203331-01"     # as the gateway would send it
+_exporter = InMemorySpanExporter()
+tracing.provider.add_span_processor(SimpleSpanProcessor(_exporter))
+
+
+@pytest.fixture
+def spans():
+    _exporter.clear()
+    return _exporter
+
+
+def span(spans, name):
+    return next(s for s in spans.get_finished_spans() if s.name == name)
+
+
+def ids(traceparent):
+    """(trace id, parent span id) of a traceparent header."""
+    return tuple(traceparent.split("-")[1:3])
 
 
 def test_equipment_crud(client, loans):
@@ -216,3 +242,33 @@ def test_tables_of_earlier_versions_are_removed(tmp_path):
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert not names & {'equipment_copy', 'outbox'}
 
+
+def test_removal_continues_the_trace_into_the_loan_service(client, loans, spans):
+    eid = add(client)
+    r = client.delete(f"/equipment/{eid}", headers={"traceparent": TRACEPARENT})
+    assert r.headers["X-Trace-ID"] == TRACE
+    server = span(spans, "DELETE /equipment/{eid}")
+    call = span(spans, "DELETE loan-service /internal/equipment/{id}/loans")
+    assert call.kind == SpanKind.CLIENT and call.parent.span_id == server.context.span_id
+    assert ids(loans.calls[0].headers["traceparent"]) == (TRACE, format(call.context.span_id, "016x"))
+
+
+def test_a_refusal_is_not_an_error_but_a_stopped_service_is(client, loans, spans):
+    eid = add(client)
+    loans.busy.add(eid)
+    client.delete(f"/equipment/{eid}")                                    # 409: an answer
+    loans.busy.clear()
+    loans.down = True
+    client.delete(f"/equipment/{eid}")                                    # 503: two failed attempts
+    calls = [s for s in spans.get_finished_spans() if s.kind == SpanKind.CLIENT]
+    assert [s.status.status_code for s in calls] == [StatusCode.UNSET, StatusCode.ERROR, StatusCode.ERROR]
+
+
+def test_a_loan_event_continues_the_producers_trace(client, spans):
+    eid = add(client)
+    loan_events.handle(store, "loan.created", event(1, eid), {"traceparent": TRACEPARENT})
+    consumer = span(spans, "loan.created process")
+    assert consumer.kind == SpanKind.CONSUMER and consumer.context.trace_id == int(TRACE, 16)
+    assert format(consumer.parent.span_id, "016x") == "b7ad6b7169203331"     # the producer's span
+    assert consumer.attributes["loan.id"] == 1
+    assert search(client, "2030-01-02", "2030-01-02") == []                  # and it was applied

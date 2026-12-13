@@ -1,6 +1,7 @@
 # Start:  docker compose up -d --build      Stop:  docker compose down
 # Web application and API (through the gateway): http://localhost:8010/
 # RabbitMQ management UI (queues, messages):       http://localhost:15672/  (lending / lending)
+# Jaeger UI (traces through all services):         http://localhost:16686/
 #
 #   browser --> gateway :8010 --+--> frontend           (web page)
 #                               +--> equipment-service  /api/equipment   -- own image, own DB: volume equipment-data
@@ -8,9 +9,11 @@
 #   loan-service --loan events (frequent)--> rabbitmq --> equipment-service   (keeps booking_copy for the search)
 #   loan-service <--direct HTTP (rare)-->  equipment-service                  (does the item exist? / release its loans)
 #   the services do not wait for each other: each one starts, and keeps running, when the other is down
+#   gateway, equipment-service and loan-service send their trace spans to jaeger (OpenTelemetry)
 x-backend: &backend
   environment: &backend-env
     RABBITMQ_URL: amqp://${RABBITMQ_USER:-lending}:${RABBITMQ_PASSWORD:-lending}@rabbitmq:5672/%2F
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318                 # trace spans (OTLP/HTTP)
   depends_on:
     rabbitmq:
       condition: service_healthy
@@ -29,6 +32,8 @@ services:
         condition: service_healthy
       loan-service:
         condition: service_healthy
+      jaeger:
+        condition: service_started
     restart: unless-stopped
 
   frontend:
@@ -75,6 +80,14 @@ services:
       start_period: 30s
       start_interval: 2s
       retries: 6
+    restart: unless-stopped
+
+  jaeger:
+    # all-in-one: receives spans (OTLP 4317 gRPC / 4318 HTTP) on the Compose network, keeps them in
+    # memory and shows them in its web UI. Nothing depends on it: without it, spans are dropped.
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"     # Jaeger UI, this computer only
     restart: unless-stopped
 
 volumes:

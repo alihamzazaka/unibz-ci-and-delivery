@@ -14,9 +14,10 @@ from datetime import date
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request
+from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import equipment_client, events
+from . import tracing, equipment_client, events
 from .db import store
 
 SERVICE = "loan-service"
@@ -79,6 +80,7 @@ async def lifespan(app: FastAPI):
     yield
     if app.state.publisher:
         app.state.publisher.stop()
+    tracing.flush()                               # send the last spans to Jaeger
 
 
 app = FastAPI(
@@ -101,9 +103,16 @@ app = FastAPI(
 
 @app.middleware("http")
 async def tag_response(request: Request, call_next):
+    if request.headers.get("X-Request-ID"):          # the gateway's id, searchable in Jaeger
+        trace.get_current_span().set_attribute("request.id", request.headers["X-Request-ID"])
     response = await call_next(request)
     response.headers["X-Service"] = SERVICE        # shows which container answered
+    if trace_id := tracing.current_trace_id():
+        response.headers["X-Trace-ID"] = trace_id  # open it in Jaeger: http://localhost:16686/trace/<id>
     return response
+
+
+tracing.instrument(app)   # after the middleware above, so it runs inside the request's span
 
 
 # internal: Docker's healthcheck; the gateway does not route it
@@ -175,6 +184,7 @@ def create_loan(body: LoanIn, request: Request):
             "INSERT INTO loan (equipment_id, borrower, date_from, date_to) VALUES (?, ?, ?, ?)",
             (body.equipment_id, body.borrower, body.date_from.isoformat(), body.date_to.isoformat()))
         loan = _loan_or_404(conn, cur.lastrowid)
+        trace.get_current_span().set_attribute("loan.id", loan["id"])
         _event(conn, "created", loan, request)
     return loan
 

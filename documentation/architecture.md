@@ -23,11 +23,12 @@ flowchart LR
 
 | Container | Built from | Responsibility |
 |---|---|---|
-| `gateway` | [`gateway/`](../gateway/) – nginx | The only entry point. Routes by URL, removes the `/api` prefix, adds `X-Request-ID`, returns JSON 503 if a service cannot be reached |
+| `gateway` | [`gateway/`](../gateway/) – nginx with OpenTelemetry | The only entry point. Routes by URL, removes the `/api` prefix, adds `X-Request-ID`, starts the trace of each API request, returns JSON 503 if a service cannot be reached |
 | `frontend` | [`frontend/`](../frontend/) – nginx | Serves the single-page web application |
 | `equipment-service` | [`services/equipment-service/`](../services/equipment-service/) | Equipment catalogue: list, add, update, remove, availability search. Database `equipment.db` |
 | `loan-service` | [`services/loan-service/`](../services/loan-service/) | Loans: create, change, cancel, and the no-overlap rule. Database `loans.db` |
 | `rabbitmq` | `rabbitmq:4-management-alpine` | Message broker for the loan events; management UI on http://localhost:15672 |
+| `jaeger` | `jaegertracing/jaeger:2.23.0` | Collects the trace spans of gateway and services; UI on http://localhost:16686 ([tracing.md](tracing.md)) |
 
 ## Each service is a separate project
 
@@ -71,7 +72,8 @@ configuration ([`gateway/default.conf`](../gateway/default.conf)) knows the back
 | any other `/api/...` (including `/api/internal/...`) | gateway | JSON 404 |
 
 The internal API used between the services (`/internal/...`) is **not routed**, so it can
-only be called inside the Docker network. Every response carries an `X-Service` header
+only be called inside the Docker network. Every response carries an `X-Trace-ID` (its trace in
+Jaeger, see [tracing.md](tracing.md)) and an `X-Service` header
 naming the container that answered, and an `X-Request-ID` that the services pass on to
 each other and write into their logs.
 

@@ -12,12 +12,18 @@ error, a timeout or a 5xx answer it is tried once more (not when the host name i
 i.e. the container is stopped: Docker's DNS needs seconds to say so, and it will not change); then Unavailable is raised and
 the API answers 503 without removing anything (nothing is left half done).
 The internal path is not routed by the gateway, so users cannot call it.
+
+Tracing: every attempt is a CLIENT span (a retry shows as a second span) and sends the trace
+context in the traceparent header, so the loan-service's work appears in the same trace.
 """
 import logging
 import os
 import socket
 
 import httpx
+from opentelemetry.trace import SpanKind, StatusCode
+
+from .tracing import inject, tracer
 
 LOAN_SERVICE_URL = os.getenv("LOAN_SERVICE_URL", "http://localhost:8002")
 TIMEOUT = httpx.Timeout(3.0, connect=1.0)
@@ -43,19 +49,27 @@ def _unknown_host(exc: BaseException | None) -> bool:
 
 
 def release_equipment(eid: int, request_id: str | None = None) -> int:
-    headers = {"X-Request-ID": request_id} if request_id else {}
     problem = ""
     for attempt in (1, 2):
-        try:
-            r = client.delete(f"/internal/equipment/{eid}/loans", headers=headers)
-        except httpx.TransportError as exc:          # connection refused, DNS, timeout ...
-            problem = "host not found" if _unknown_host(exc) else type(exc).__name__
-        else:
-            if r.status_code == 200:
-                return r.json()["deleted_loans"]
-            if r.status_code == 409:
-                raise HasLoans(r.json()["detail"])
-            problem = f"HTTP {r.status_code}"
+        with tracer.start_as_current_span(
+                "DELETE loan-service /internal/equipment/{id}/loans", kind=SpanKind.CLIENT,
+                attributes={"http.request.method": "DELETE", "server.address": "loan-service",
+                            "url.template": "/internal/equipment/{id}/loans", "equipment.id": eid,
+                            "retry.attempt": attempt},
+                record_exception=False, set_status_on_exception=False) as span:   # 409 is an answer, not an error
+            headers = inject({"X-Request-ID": request_id} if request_id else {})
+            try:
+                r = client.delete(f"/internal/equipment/{eid}/loans", headers=headers)
+            except httpx.TransportError as exc:          # connection refused, DNS, timeout ...
+                problem = "host not found" if _unknown_host(exc) else type(exc).__name__
+            else:
+                span.set_attribute("http.response.status_code", r.status_code)
+                if r.status_code == 200:
+                    return r.json()["deleted_loans"]
+                if r.status_code == 409:
+                    raise HasLoans(r.json()["detail"])
+                problem = f"HTTP {r.status_code}"
+            span.set_status(StatusCode.ERROR, problem)
         log.warning("equipment-service: loan-service call failed (%s), attempt %d, request %s",
                     problem, attempt, request_id or "-")
         if problem == "host not found" or problem.startswith("HTTP 4"):

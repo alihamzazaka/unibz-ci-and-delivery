@@ -217,6 +217,11 @@ of unsent events (`outbox_pending`). Every loan event also carries the `request_
 consumer writes it in its log when an event fails, so a failure on the asynchronous path can be
 linked back to the request too (verified: the id the client received is the one in the event).
 
+**Since checkpoint 7** a failure across several services is traced in **Jaeger**: every request is
+one trace through gateway, both services and RabbitMQ; the failed step is marked in red with its
+reason (e.g. `host not found` after 4 s), and the `X-Trace-ID` of the response leads straight to
+it. See [tracing.md](tracing.md).
+
 ## 8. Improvement (recommended change – implemented)
 
 **Close the remove-while-creating window in the loan-service.** `release_equipment` now records the

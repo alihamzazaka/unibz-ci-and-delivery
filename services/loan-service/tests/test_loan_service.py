@@ -1,16 +1,18 @@
 """Unit tests of the loan-service on its own: the equipment-service is replaced by a stub,
 so this service can be built and tested without the other one (cd services/loan-service && pytest)."""
-from contextlib import closing
 import json
-import sqlite3
-
 import socket
+import sqlite3
+from contextlib import closing
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind, StatusCode
 
-from loan_service import equipment_client, events, main
+from loan_service import equipment_client, events, main, tracing
 from loan_service.db import Database, store
 
 
@@ -65,6 +67,29 @@ def loan(c, eid, f, t, **kw):
 def outbox():
     with closing(sqlite3.connect(store.path)) as conn:
         return [(key, json.loads(body)) for key, body in conn.execute("SELECT routing_key, body FROM outbox ORDER BY id")]
+
+
+# ---------- tracing: spans are collected in memory instead of being sent to Jaeger ----------
+
+TRACE = "0af7651916cd43dd8448eb211c80319c"
+TRACEPARENT = f"00-{TRACE}-b7ad6b7169203331-01"     # as the gateway would send it
+_exporter = InMemorySpanExporter()
+tracing.provider.add_span_processor(SimpleSpanProcessor(_exporter))
+
+
+@pytest.fixture
+def spans():
+    _exporter.clear()
+    return _exporter
+
+
+def span(spans, name):
+    return next(s for s in spans.get_finished_spans() if s.name == name)
+
+
+def ids(traceparent):
+    """(trace id, parent span id) of a traceparent header."""
+    return tuple(traceparent.split("-")[1:3])
 
 
 def test_overlap_rejected_and_adjacent_allowed(client):
@@ -159,14 +184,14 @@ def test_every_change_is_published_with_a_growing_version(client):
 def test_outbox_keeps_events_until_the_broker_takes_them(client):
     loan(client, 1, "2030-01-01", "2030-01-02")
 
-    def broker_down(key, body):
+    def broker_down(key, body, headers):
         raise ConnectionError("broker down")
 
     with pytest.raises(ConnectionError):
         events.drain_outbox(store, broker_down)
     assert events.pending(store) == 1                       # not lost
     sent = []
-    assert events.drain_outbox(store, lambda key, body: sent.append(key)) == 1
+    assert events.drain_outbox(store, lambda key, body, headers: sent.append(key)) == 1
     assert sent == ["loan.created"] and events.pending(store) == 0
 
 
@@ -235,3 +260,38 @@ def test_tables_of_earlier_versions_are_removed(tmp_path):
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert not names & {'equipment_copy'}
 
+
+def test_a_loan_continues_the_callers_trace_into_the_equipment_service(client, equipment, spans):
+    r = loan(client, 1, "2030-01-01", "2030-01-02", headers={"traceparent": TRACEPARENT, "X-Request-ID": "req-3"})
+    assert r.headers["X-Trace-ID"] == TRACE                                  # find it in Jaeger
+    server, call = span(spans, "POST /loans"), span(spans, "GET equipment-service /equipment/{id}")
+    assert server.kind == SpanKind.SERVER and format(server.parent.span_id, "016x") == "b7ad6b7169203331"
+    assert server.attributes["request.id"] == "req-3" and server.attributes["loan.id"] == r.json()["id"]
+    assert call.kind == SpanKind.CLIENT and call.parent.span_id == server.context.span_id
+    # the equipment-service is told to continue this trace, under our CLIENT span
+    assert ids(equipment.calls[0].headers["traceparent"]) == (TRACE, format(call.context.span_id, "016x"))
+
+
+def test_a_retry_shows_as_a_second_span(client, equipment, spans):
+    equipment.timeouts = 1
+    assert loan(client, 1, "2030-01-01", "2030-01-02").status_code == 201
+    calls = [s for s in spans.get_finished_spans() if s.kind == SpanKind.CLIENT]
+    assert [(s.attributes["retry.attempt"], s.status.status_code) for s in calls] == [
+        (1, StatusCode.ERROR), (2, StatusCode.UNSET)]
+    assert calls[0].status.description == "ReadTimeout"
+
+
+def test_the_event_carries_the_trace_to_the_consumer(client, spans):
+    loan(client, 1, "2030-01-01", "2030-01-02", headers={"traceparent": TRACEPARENT})
+    headers = []
+    events.drain_outbox(store, lambda key, body, h: headers.append(h))      # later, in the publisher thread
+    server, producer = span(spans, "POST /loans"), span(spans, "loan.created publish")
+    assert producer.kind == SpanKind.PRODUCER and producer.parent.span_id == server.context.span_id
+    assert producer.context.trace_id == int(TRACE, 16)
+    assert producer.attributes["messaging.destination.name"] == "lending.events"
+    assert ids(headers[0]["traceparent"]) == (TRACE, format(producer.context.span_id, "016x"))
+
+
+def test_health_checks_are_not_traced(client, spans):
+    client.get("/health")
+    assert spans.get_finished_spans() == ()
