@@ -155,7 +155,7 @@ so there is exactly one place where a loan can be changed.
 | Code | `services/equipment-service/equipment_service/` | `services/loan-service/loan_service/` |
 | Dockerfile / image | own [`Dockerfile`](../services/equipment-service/Dockerfile) → `equipment-lending-equipment-service` | own [`Dockerfile`](../services/loan-service/Dockerfile) → `equipment-lending-loan-service` |
 | Dependencies | own [`requirements.txt`](../services/equipment-service/requirements.txt) | own [`requirements.txt`](../services/loan-service/requirements.txt) |
-| Tests | 13, the loan-service replaced by a stub | 19, the equipment-service replaced by a stub |
+| Tests | 16, the loan-service replaced by a stub | 23, the equipment-service replaced by a stub |
 | CI | own job `test:service: [equipment-service]`, own image job | own job `test:service: [loan-service]`, own image job |
 
 Evidence:
@@ -205,7 +205,7 @@ services together in-process ([`tests/test_system.py`](../tests/test_system.py))
 ([`ci/smoke-test.sh`](../ci/smoke-test.sh)). The two failure cases the first review found missing
 are now tested: the remove-while-creating race (`test_no_loan_for_an_item_that_is_being_removed`)
 and a temporary database error in the consumer (`test_consumer_acks_retries_or_dead_letters`).
-49 tests, 97 % coverage.
+58 tests (with the tracing tests of checkpoint 7), 97 % coverage.
 
 ## 7. Observability (brief)
 

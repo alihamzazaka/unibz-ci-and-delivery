@@ -2,7 +2,8 @@
 
 > **Since checkpoint 5** the app runs as five containers (gateway, frontend, equipment-service,
 > loan-service, rabbitmq), each service with its own database volume; **since checkpoint 6** each
-> service also has its own folder and `Dockerfile`. See [architecture.md](architecture.md). The
+> service also has its own folder and `Dockerfile`; **since checkpoint 7** a sixth container, `jaeger`,
+> collects the traces ([tracing.md](tracing.md)). See [architecture.md](architecture.md). The
 > concepts below still apply; the commands are updated.
 
 ## Files
