@@ -1,0 +1,10 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/412/cancel', 0, original=timed out)",1,2026-12-16T08:24:00Z,2026-12-16T08:24:00Z
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/386/cancel', 0, original=timed out)",1,2026-12-16T08:23:58Z,2026-12-16T08:23:58Z
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/665/cancel', 0, original=timed out)",1,2026-12-16T08:24:19Z,2026-12-16T08:24:19Z
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/634/cancel', 0, original=timed out)",1,2026-12-16T08:24:16Z,2026-12-16T08:24:16Z
+POST,POST /api/loans,"RetriesExceeded('http://gateway:8080/api/loans', 0, original=timed out)",7,2026-12-16T08:23:58Z,2026-12-16T08:24:19Z
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/643/cancel', 0, original=timed out)",1,2026-12-16T08:24:17Z,2026-12-16T08:24:17Z
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/378/cancel', 0, original=timed out)",1,2026-12-16T08:23:58Z,2026-12-16T08:23:58Z
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/631/cancel', 0, original=timed out)",1,2026-12-16T08:24:16Z,2026-12-16T08:24:16Z
+POST,POST /api/loans/{id}/cancel,"RetriesExceeded('http://gateway:8080/api/loans/409/cancel', 0, original=timed out)",1,2026-12-16T08:24:00Z,2026-12-16T08:24:00Z

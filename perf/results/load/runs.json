@@ -1,0 +1,131 @@
+{
+  "locust_image": "locustio/locust:2.48.0",
+  "locust_processes": 8,
+  "steady_seconds": 60,
+  "items": 20,
+  "runs": [
+    {
+      "users": 10,
+      "started": 1797409032.4,
+      "ended": 1797409104.9,
+      "traces_exported": 355,
+      "other_containers_cpu": 0.0,
+      "requests": 776,
+      "error_rate": 0.0,
+      "rps": 11.081210336840709,
+      "p95_ms": 15.0
+    },
+    {
+      "users": 20,
+      "started": 1797409123.4,
+      "ended": 1797409196.0,
+      "traces_exported": 357,
+      "other_containers_cpu": 0.0,
+      "requests": 1506,
+      "error_rate": 0.0,
+      "rps": 21.82074937098451,
+      "p95_ms": 14.0
+    },
+    {
+      "users": 50,
+      "started": 1797409215.6,
+      "ended": 1797409288.0,
+      "traces_exported": 364,
+      "other_containers_cpu": 0.0,
+      "requests": 3665,
+      "error_rate": 0.0,
+      "rps": 55.491970793265175,
+      "p95_ms": 18.0
+    },
+    {
+      "users": 100,
+      "started": 1797409307.5,
+      "ended": 1797409381.0,
+      "traces_exported": 359,
+      "other_containers_cpu": 0.28,
+      "requests": 6609,
+      "error_rate": 0.0,
+      "rps": 108.23084037872336,
+      "p95_ms": 35.0
+    },
+    {
+      "users": 200,
+      "started": 1797409403.7,
+      "ended": 1797409478.0,
+      "traces_exported": 400,
+      "other_containers_cpu": 0.11,
+      "requests": 10193,
+      "error_rate": 0.0014715981555969784,
+      "rps": 172.46946686001894,
+      "p95_ms": 1700.0,
+      "note": "disturbed: the normal stack was rebuilt and started on the same computer during this step (image builds are not containers, so the other-containers column does not show it)"
+    },
+    {
+      "users": 300,
+      "started": 1797409526.1,
+      "ended": 1797409599.0,
+      "traces_exported": 444,
+      "other_containers_cpu": 0.43,
+      "requests": 18468,
+      "error_rate": 0.0,
+      "rps": 300.95250062378545,
+      "p95_ms": 120.0
+    },
+    {
+      "users": 500,
+      "started": 1797409631.1,
+      "ended": 1797409704.0,
+      "traces_exported": 413,
+      "other_containers_cpu": 0.39,
+      "requests": 31650,
+      "error_rate": 0.0,
+      "rps": 514.8409511797079,
+      "p95_ms": 180.0
+    },
+    {
+      "users": 750,
+      "started": 1797409725.0,
+      "ended": 1797409797.8,
+      "traces_exported": 613,
+      "other_containers_cpu": 0.43,
+      "requests": 33271,
+      "error_rate": 0.00027050584593189266,
+      "rps": 562.6056448030885,
+      "p95_ms": 820.0
+    },
+    {
+      "users": 1000,
+      "started": 1797409830.1,
+      "ended": 1797409902.9,
+      "traces_exported": 628,
+      "other_containers_cpu": 0.41,
+      "requests": 33159,
+      "error_rate": 0.00027141952411110105,
+      "rps": 562.034780175238,
+      "p95_ms": 1700.0
+    },
+    {
+      "users": 1500,
+      "started": 1797409924.1,
+      "ended": 1797409996.9,
+      "traces_exported": 640,
+      "other_containers_cpu": 0.41,
+      "requests": 33512,
+      "error_rate": 0.0005968011458582001,
+      "rps": 566.3492552671005,
+      "p95_ms": 3300.0
+    },
+    {
+      "users": 2000,
+      "started": 1797410017.1,
+      "ended": 1797410089.9,
+      "traces_exported": 640,
+      "other_containers_cpu": 0.4,
+      "requests": 32847,
+      "error_rate": 0.0005784394313027065,
+      "rps": 555.0866951201726,
+      "p95_ms": 5100.0
+    }
+  ],
+  "note": "final measurement stopped after 2,000 users on purpose: throughput had been flat at about 560 req/s since 750 users"
+}

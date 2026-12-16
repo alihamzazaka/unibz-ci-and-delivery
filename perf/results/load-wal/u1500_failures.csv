@@ -1,0 +1,2 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,POST /api/loans,"RetriesExceeded('http://gateway:8080/api/loans', 0, original=timed out)",1,2026-12-16T07:54:23Z,2026-12-16T07:54:23Z

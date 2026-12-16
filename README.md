@@ -26,6 +26,21 @@ Every request is traced through the gateway, both services and RabbitMQ, and sho
 Code review of the design (service boundaries, communication, data ownership, independence):
 [documentation/code-review.md](documentation/code-review.md).
 
+**Performance and final quality assessment** (checkpoint 8): [documentation/performance.md](documentation/performance.md).
+A Locust load test ([`perf/`](perf/)) measured 10 to 5,000 concurrent users. The system handles **750 users**
+(95 % of requests within 1 s, under 1 % failed; about 560 requests/s), up from 300 before two bottlenecks were found
+and fixed: SQLite locking in the loan-service, and an overloaded service blocking the other one through a direct call.
+It also covers resilience (one service stopped at a time under load), observability (traces) and modularity.
+All charts come from the notebook [`perf/analysis.ipynb`](perf/analysis.ipynb):
+
+```bash
+python perf/run_load_test.py        # the measurement: separate Compose project, about 30 min
+pip install -r perf/requirements.txt
+jupyter nbconvert --to notebook --execute --inplace perf/analysis.ipynb
+```
+
+![Throughput and errors vs. load](perf/results/charts/throughput-errors-vs-load.png)
+
 Domain concept map: [documentation/domain-concept-map.md](documentation/domain-concept-map.md)
 
 ## Web application
@@ -184,13 +199,16 @@ Tests are split like the code:
   503 and nothing changed when the other service is down, the rest of the API working without it;
   no loan for an item that is being removed; loan events applied idempotently (duplicates and old
   versions ignored), retried after a temporary error, dead-lettered if invalid; events carrying the
-  request id; the outbox keeping events while the broker is down; old tables of other services removed.
+  request id; the outbox keeping events while the broker is down (and marking a batch sent up to a failed event);
+  a bulkhead answering 503 at once when too many requests already wait for the other service; the write-ahead log;
+  old tables of other services removed.
 - `tests/test_system.py` – both services together: each has only its own tables; the events match
   their contract ([documentation/asyncapi-loan-events.yaml](documentation/asyncapi-loan-events.yaml)); the search follows
   loan events; removal is exact even before an event arrived; one service down blocks only the actions
   that need it.
 - `tests/test_project.py` – each service has its own Dockerfile and does not import the other's code
-  or open its database; the gateway does not expose `/internal`; frontend and OpenAPI files.
+  or open its database; the gateway does not expose `/internal`; frontend and OpenAPI files; the load test calls
+  only the public API through the gateway, and the performance notebook is committed executed, with its results.
 - `tests/test_rabbitmq.py` – both services with a **real RabbitMQ** when `RABBITMQ_URL` is set
   (GitLab and GitHub CI start one as a service container).
 Commands to run them: see [Quick start](#quick-start-from-a-fresh-checkout).

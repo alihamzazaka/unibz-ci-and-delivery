@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS outbox (
     published_at  TEXT,
     trace_context TEXT                      -- traceparent of the request that caused the event
 );
+-- the publisher looks for unsent rows only; sent rows stay for 7 days (see events.cleanup_outbox)
+CREATE INDEX IF NOT EXISTS outbox_unsent ON outbox (id) WHERE published_at IS NULL;
 -- Written in the same transaction that releases an item for removal (main.release_equipment),
 -- read in the transaction that creates a loan: so a loan can never be saved for an item that
 -- is being removed, even if it was checked a moment earlier. Ids are never reused (AUTOINCREMENT).
@@ -48,6 +50,12 @@ CREATE TABLE IF NOT EXISTS removed_equipment (
 # equipment-service, which this service now asks directly.
 OBSOLETE = ('equipment_copy',)
 
+# Write-ahead log (checkpoint 8): readers do not wait for a writer and a writer does not wait for
+# readers, so reads stay fast while another request or the event thread commits. With the default
+# rollback journal every commit locked out all readers: under load the requests queued for the lock
+# (documentation/performance.md). The setting is stored in the database file.
+JOURNAL_MODE = "wal"
+
 
 class Database:
     def __init__(self, path: str):
@@ -57,6 +65,7 @@ class Database:
     def init(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with self.connect() as conn:
+            conn.execute(f"PRAGMA journal_mode={JOURNAL_MODE}")
             conn.executescript(SCHEMA)
             for table in OBSOLETE:
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
@@ -74,8 +83,9 @@ class Database:
             conn.close()
 
     @contextmanager
-    def transaction(self):
-        """BEGIN IMMEDIATE ... COMMIT: the overlap check, the change and its event are atomic."""
+    def transaction(self, notify: bool = True):
+        """BEGIN IMMEDIATE ... COMMIT: the overlap check, the change and its event are atomic.
+        notify: wake the publisher (not for the publisher's own bookkeeping)."""
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
@@ -84,7 +94,8 @@ class Database:
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
-        self.committed.set()
+        if notify:
+            self.committed.set()
 
 
 store = Database(os.path.join(DATA_DIR, "loans.db"))

@@ -11,6 +11,8 @@ Timeouts: 1 s to connect, 3 s for the answer. The call is idempotent, so after a
 error, a timeout or a 5xx answer it is tried once more (not when the host name is unknown,
 i.e. the container is stopped: Docker's DNS needs seconds to say so, and it will not change); then Unavailable is raised and
 the API answers 503 without removing anything (nothing is left half done).
+Bulkhead: at most MAX_WAITING (10) requests wait for the loan-service at a time; more get 503 at
+once, so a slow loan-service cannot take every thread of this service (see below).
 The internal path is not routed by the gateway, so users cannot call it.
 
 Tracing: every attempt is a CLIENT span (a retry shows as a second span) and sends the trace
@@ -19,8 +21,11 @@ context in the traceparent header, so the loan-service's work appears in the sam
 import logging
 import os
 import socket
+import threading
+import time
 
 import httpx
+from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 
 from .tracing import inject, tracer
@@ -39,6 +44,25 @@ class HasLoans(Exception):
     """The loan-service refused: the item still has active or upcoming loans."""
 
 
+# Bulkhead (checkpoint 8): at most MAX_WAITING requests wait for the loan-service at the same time.
+# The API runs its endpoints on one pool of 40 threads. Without this limit an overloaded loan-service
+# kept all of them waiting (up to 2 x 3 s each), so even requests that do not need it timed out
+# (documentation/performance.md). A request that finds no free slot gets 503 at once.
+MAX_WAITING = int(os.getenv("LOAN_CALLS_MAX", "10"))
+slots = threading.BoundedSemaphore(MAX_WAITING)
+_rejected = {"count": 0, "logged": 0.0}
+
+
+def _no_free_slot() -> "Unavailable":
+    _rejected["count"] += 1
+    trace.get_current_span().set_attribute("bulkhead.rejected", True)
+    if time.monotonic() - _rejected["logged"] > 10:              # one line per 10 s, not one per request
+        log.warning("equipment-service: %d calls to the loan-service refused since the last message: "
+                    "%d already waiting for it", _rejected["count"], MAX_WAITING)
+        _rejected.update(count=0, logged=time.monotonic())
+    return Unavailable("too many requests waiting for it")
+
+
 def _unknown_host(exc: BaseException | None) -> bool:
     """The host name does not resolve: in Docker this means the container is not running."""
     while exc is not None:
@@ -49,6 +73,15 @@ def _unknown_host(exc: BaseException | None) -> bool:
 
 
 def release_equipment(eid: int, request_id: str | None = None) -> int:
+    if not slots.acquire(blocking=False):
+        raise _no_free_slot()
+    try:
+        return _release(eid, request_id)
+    finally:
+        slots.release()
+
+
+def _release(eid: int, request_id: str | None) -> int:
     problem = ""
     for attempt in (1, 2):
         with tracer.start_as_current_span(

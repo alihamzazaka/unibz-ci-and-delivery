@@ -1,0 +1,19 @@
+{
+  "loan_service_health": {
+    "status": "ok",
+    "service": "loan-service",
+    "broker": "connected",
+    "outbox_pending": 0
+  },
+  "equipment_service_health": {
+    "status": "ok",
+    "service": "equipment-service",
+    "broker": "connected"
+  },
+  "queue_messages_left": 0,
+  "active_loans_in_loan_service": 1,
+  "active_bookings_in_equipment_service_copy": 2,
+  "new_loan_after_the_test": 201,
+  "new_loan_visible_in_search": true,
+  "copy_matches_loans": true
+}

@@ -1,0 +1,42 @@
+{
+  "users": 200,
+  "phase_seconds": 60,
+  "events": [
+    {
+      "time": 1797288889.7,
+      "done": 1797288891.0,
+      "action": "stop",
+      "service": "equipment-service"
+    },
+    {
+      "time": 1797288949.7,
+      "done": 1797288950.7,
+      "action": "start",
+      "service": "equipment-service"
+    },
+    {
+      "time": 1797289009.7,
+      "done": 1797289013.5,
+      "action": "stop",
+      "service": "loan-service"
+    },
+    {
+      "time": 1797289069.7,
+      "done": 1797289070.4,
+      "action": "start",
+      "service": "loan-service"
+    },
+    {
+      "time": 1797289129.7,
+      "done": 1797289139.7,
+      "action": "stop",
+      "service": "rabbitmq"
+    },
+    {
+      "time": 1797289189.7,
+      "done": 1797289191.3,
+      "action": "start",
+      "service": "rabbitmq"
+    }
+  ]
+}

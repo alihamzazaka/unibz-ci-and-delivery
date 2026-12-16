@@ -4,6 +4,7 @@ loan events are fed in directly, so this service can be built and tested without
 import json
 import socket
 import sqlite3
+import threading
 from contextlib import closing
 
 import httpx
@@ -134,6 +135,16 @@ def test_removal_gives_503_and_keeps_the_item_when_the_loan_service_is_down(clie
     loans.down = False
     assert client.delete(f"/equipment/{eid}").status_code == 204    # works again when it is back
 
+
+
+def test_bulkhead_refuses_at_once_when_too_many_wait_for_the_loan_service(client, loans, monkeypatch):
+    eid = add(client)
+    monkeypatch.setattr(loan_client, "slots", threading.BoundedSemaphore(1))
+    loan_client.slots.acquire()                                      # taken by a request still waiting
+    assert client.delete(f"/equipment/{eid}").status_code == 503 and loans.calls == []
+    assert client.get(f"/equipment/{eid}").status_code == 200       # kept; the rest keeps working
+    loan_client.slots.release()
+    assert client.delete(f"/equipment/{eid}").status_code == 204
 
 def test_a_stopped_loan_service_is_not_asked_twice(client, loans):
     eid = add(client)

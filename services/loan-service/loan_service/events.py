@@ -53,10 +53,14 @@ def drain_outbox(store: Database, send: Callable[[str, str, dict], None], batch:
     """Pass unsent events, oldest first, to send(routing_key, body, headers); a row is marked as
     sent only after send() returned, so nothing is lost if sending fails. Returns the count.
     Each send is a PRODUCER span in the trace of the request that caused the event; headers
-    carry that span's context to the consumer."""
+    carry that span's context to the consumer.
+    The sent rows of a batch are marked in one transaction: one commit per batch instead of one
+    per event, so a backlog after a broker outage does not hold the database lock for minutes."""
     with store.connect() as conn:
         rows = conn.execute("SELECT id, routing_key, body, trace_context FROM outbox WHERE published_at IS NULL "
                             "ORDER BY id LIMIT ?", (batch,)).fetchall()
+    sent = []
+    try:
         for r in rows:
             parent = extract(json.loads(r["trace_context"] or "{}"))
             with tracer.start_as_current_span(
@@ -67,9 +71,18 @@ def drain_outbox(store: Database, send: Callable[[str, str, dict], None], batch:
                                 "messaging.message.id": str(r["id"]),
                                 "loan.id": json.loads(r["body"]).get("id")}):
                 send(r["routing_key"], r["body"], inject({}))
-            conn.execute("UPDATE outbox SET published_at = CURRENT_TIMESTAMP WHERE id = ?", (r["id"],))
-        conn.execute("DELETE FROM outbox WHERE published_at < datetime('now', '-7 days')")
+            sent.append((r["id"],))
+    finally:      # also when a send failed: the events before it did reach the broker
+        if sent:
+            with store.transaction(notify=False) as conn:
+                conn.executemany("UPDATE outbox SET published_at = CURRENT_TIMESTAMP WHERE id = ?", sent)
     return len(rows)
+
+
+def cleanup_outbox(store: Database) -> None:
+    """Remove events sent more than 7 days ago (kept that long to look into problems)."""
+    with store.transaction(notify=False) as conn:
+        conn.execute("DELETE FROM outbox WHERE published_at < datetime('now', '-7 days')")
 
 
 class Publisher(threading.Thread):
@@ -112,6 +125,7 @@ class Publisher(threading.Thread):
                                              app_id="loan-service", headers=headers)   # traceparent
                 ch.basic_publish(EXCHANGE, key, body, properties=props, mandatory=True)
 
+            cleaned = 0.0
             while not self.stopping.is_set():
                 # wake up after every commit, or every 2 s for events left from an outage
                 self.store.committed.wait(2)
@@ -119,6 +133,9 @@ class Publisher(threading.Thread):
                 try:
                     while drain_outbox(self.store, send):
                         pass
+                    if time.monotonic() - cleaned > 3600:      # hourly, not after every batch
+                        cleanup_outbox(self.store)
+                        cleaned = time.monotonic()
                 except pika.exceptions.UnroutableError:
                     log.warning("loan-service: no queue bound for loan events yet; keeping them in the outbox")
                     time.sleep(2)

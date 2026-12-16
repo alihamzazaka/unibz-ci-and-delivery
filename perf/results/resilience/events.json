@@ -1,0 +1,43 @@
+{
+  "users": 200,
+  "phase_seconds": 60,
+  "events": [
+    {
+      "time": 1797408036.2,
+      "done": 1797408037.1,
+      "action": "stop",
+      "service": "equipment-service"
+    },
+    {
+      "time": 1797408096.2,
+      "done": 1797408096.5,
+      "action": "start",
+      "service": "equipment-service"
+    },
+    {
+      "time": 1797408156.2,
+      "done": 1797408157.0,
+      "action": "stop",
+      "service": "loan-service"
+    },
+    {
+      "time": 1797408216.2,
+      "done": 1797408216.5,
+      "action": "start",
+      "service": "loan-service"
+    },
+    {
+      "time": 1797408276.2,
+      "done": 1797408277.0,
+      "action": "stop",
+      "service": "rabbitmq"
+    },
+    {
+      "time": 1797408336.2,
+      "done": 1797408336.5,
+      "action": "start",
+      "service": "rabbitmq"
+    }
+  ],
+  "note": "measured with fix 1 (write-ahead log); fix 2 (bulkhead) changes only what happens when a service is slow, not stopped"
+}

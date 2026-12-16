@@ -90,6 +90,16 @@ jobs:
         run: docker compose up -d --wait
       - name: Smoke test through the gateway, and the traces in Jaeger
         run: bash ci/smoke-test.sh http://localhost:8010 http://localhost:16686
+      - name: Short load test with Locust (20 users for 30 s; any failed request fails the job)
+        # the full measurement (10 ... thousands of users) is perf/run_load_test.py, run on a workstation
+        run: |
+          curl -sf -X POST http://localhost:8010/api/equipment -H 'Content-Type: application/json' \
+               -d '{"name": "Load test item"}' > /dev/null
+          network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' \
+                    "$(docker compose ps -q gateway)")
+          docker run --rm --network "$network" -v "$PWD/perf:/mnt/locust:ro" -w /mnt/locust \
+            locustio/locust:2.48.0 -f locustfile.py --headless -H http://gateway:8080 \
+            -u 20 -r 10 -t 30s --only-summary
       - name: Logs
         if: always()
         run: docker compose ps && docker compose logs --no-color | tail -100

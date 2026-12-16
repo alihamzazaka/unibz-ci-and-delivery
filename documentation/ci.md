@@ -25,7 +25,11 @@ Where the results show up in GitLab:
   `docker build` of its own folder), a `system` job with a RabbitMQ service container, and a job that
   starts the whole stack with Docker Compose and runs [`ci/smoke-test.sh`](../ci/smoke-test.sh)
   through the gateway; it also reads two traces back from Jaeger and checks that they go through the
-  gateway, both services and RabbitMQ.
+  gateway, both services and RabbitMQ. Then it runs a short load test with Locust
+  ([`perf/locustfile.py`](../perf/locustfile.py): 20 users for 30 s through the gateway); a single
+  failed request fails the job. The full measurement with 10 to 2000 users is not part of CI. It
+  takes about an hour and needs a quiet machine, so it runs on a workstation
+  ([performance.md](performance.md)).
 
 Run the same checks locally:
 

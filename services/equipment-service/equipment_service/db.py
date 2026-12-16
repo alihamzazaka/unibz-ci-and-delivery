@@ -35,6 +35,12 @@ CREATE INDEX IF NOT EXISTS booking_copy_equipment ON booking_copy (equipment_id,
 # the loan-service asks directly). equipment_copy: never belonged here.
 OBSOLETE = ('outbox', 'equipment_copy')
 
+# Write-ahead log (checkpoint 8): readers do not wait for a writer and a writer does not wait for
+# readers, so reads stay fast while another request or the event thread commits. With the default
+# rollback journal every commit locked out all readers: under load the requests queued for the lock
+# (documentation/performance.md). The setting is stored in the database file.
+JOURNAL_MODE = "wal"
+
 
 class Database:
     def __init__(self, path: str):
@@ -43,6 +49,7 @@ class Database:
     def init(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with self.connect() as conn:
+            conn.execute(f"PRAGMA journal_mode={JOURNAL_MODE}")
             conn.executescript(SCHEMA)
             for table in OBSOLETE:
                 conn.execute(f"DROP TABLE IF EXISTS {table}")

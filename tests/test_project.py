@@ -71,3 +71,28 @@ def test_openapi_spec_files_are_current(slug, module):
     spec = json.loads((ROOT / "documentation" / f"openapi-{slug}.json").read_text(encoding="utf-8"))
     assert spec == json.loads(json.dumps(app.openapi())), "run: python tools/export_openapi.py"
     assert spec["servers"] == [{"url": "/api", "description": "Gateway"}]
+
+
+def test_load_test_uses_only_the_public_api_through_the_gateway():
+    locustfile = (ROOT / "perf" / "locustfile.py").read_text(encoding="utf-8")
+    paths = re.findall(r'(?:get|post)\(f?"(/[^"?{]*)', locustfile)
+    assert paths and all(p.startswith(("/api/equipment", "/api/loans")) for p in paths), paths
+    assert "internal" not in locustfile and ":8000" not in locustfile
+    runner = (ROOT / "perf" / "run_load_test.py").read_text(encoding="utf-8")
+    assert "http://gateway:8080" in runner and '"-p", PROJECT' in runner   # own Compose project, via the gateway
+
+
+def test_performance_analysis_is_committed_with_its_results():
+    notebook = json.loads((ROOT / "perf" / "analysis.ipynb").read_text(encoding="utf-8"))
+    code = [c for c in notebook["cells"] if c["cell_type"] == "code"]
+    assert code and all(c["execution_count"] for c in code), "run: jupyter nbconvert --execute --inplace"
+    assert not any(o["output_type"] == "error" for c in code for o in c["outputs"])
+    for chart in ("response-time-vs-load", "throughput-errors-vs-load", "service-time-breakdown",
+                  "cpu-memory-vs-load", "resilience"):
+        assert (ROOT / "perf" / "results" / "charts" / f"{chart}.png").is_file(), chart
+    for folder in ("load", "load-baseline"):       # the final system, and the same test before the fix
+        results = ROOT / "perf" / "results" / folder
+        runs = json.loads((results / "runs.json").read_text(encoding="utf-8"))["runs"]
+        assert {10, 20, 50, 100} <= {r["users"] for r in runs}, folder
+        for r in runs:
+            assert (results / f"u{r['users']}_traces.json.gz").is_file(), (folder, r["users"])

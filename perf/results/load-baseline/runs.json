@@ -1,0 +1,129 @@
+{
+  "locust_image": "locustio/locust:2.48.0",
+  "locust_processes": 8,
+  "steady_seconds": 60,
+  "items": 20,
+  "runs": [
+    {
+      "users": 10,
+      "started": 1797261787.9,
+      "ended": 1797261878.2,
+      "traces_exported": 450,
+      "other_containers_cpu": 1.31,
+      "requests": 766,
+      "error_rate": 0.0,
+      "rps": 10.622186594340704,
+      "p95_ms": 47.0
+    },
+    {
+      "users": 20,
+      "started": 1797289577.8,
+      "ended": 1797289657.8,
+      "traces_exported": 500,
+      "other_containers_cpu": 0.97,
+      "requests": 1519,
+      "error_rate": 0.0,
+      "rps": 21.436450359584665,
+      "p95_ms": 52.0
+    },
+    {
+      "users": 50,
+      "started": 1797267653.5,
+      "ended": 1797267731.3,
+      "traces_exported": 500,
+      "other_containers_cpu": 1.08,
+      "requests": 3618,
+      "error_rate": 0.0,
+      "rps": 52.842669800033796,
+      "p95_ms": 17.0
+    },
+    {
+      "users": 100,
+      "started": 1797268044.0,
+      "ended": 1797268121.1,
+      "traces_exported": 500,
+      "other_containers_cpu": 1.05,
+      "requests": 6674,
+      "error_rate": 0.0,
+      "rps": 104.98057781006979,
+      "p95_ms": 20.0
+    },
+    {
+      "users": 200,
+      "started": 1797268651.3,
+      "ended": 1797268728.9,
+      "traces_exported": 500,
+      "other_containers_cpu": 0.99,
+      "requests": 13217,
+      "error_rate": 0.0,
+      "rps": 203.98176445991308,
+      "p95_ms": 81.0
+    },
+    {
+      "users": 300,
+      "started": 1797269217.8,
+      "ended": 1797269295.9,
+      "traces_exported": 500,
+      "other_containers_cpu": 0.57,
+      "requests": 16708,
+      "error_rate": 0.0,
+      "rps": 264.7125868496659,
+      "p95_ms": 1000.0
+    },
+    {
+      "users": 500,
+      "started": 1797269328.5,
+      "ended": 1797269406.7,
+      "traces_exported": 500,
+      "other_containers_cpu": 0.95,
+      "requests": 21698,
+      "error_rate": 0.0002304359848833994,
+      "rps": 334.66287800826535,
+      "p95_ms": 1800.0
+    },
+    {
+      "users": 750,
+      "started": 1797269465.9,
+      "ended": 1797269544.2,
+      "traces_exported": 500,
+      "other_containers_cpu": 0.37,
+      "requests": 21522,
+      "error_rate": 0.0003717126661090977,
+      "rps": 344.06855924413344,
+      "p95_ms": 3600.0
+    },
+    {
+      "users": 1000,
+      "started": 1797269564.7,
+      "ended": 1797269642.9,
+      "traces_exported": 500,
+      "other_containers_cpu": 0.56,
+      "requests": 23638,
+      "error_rate": 0.0009307047973601827,
+      "rps": 375.2460208197912,
+      "p95_ms": 5800.0
+    },
+    {
+      "users": 1500,
+      "started": 1797269767.3,
+      "ended": 1797269845.3,
+      "traces_exported": 500,
+      "other_containers_cpu": 0.82,
+      "requests": 17770,
+      "error_rate": 0.3265053460889139,
+      "rps": 291.79117944470863,
+      "p95_ms": 10000.0
+    },
+    {
+      "users": 2000,
+      "started": 1797287038.2,
+      "ended": 1797287150.7,
+      "traces_exported": 400,
+      "other_containers_cpu": 1.24,
+      "requests": 11516,
+      "error_rate": 0.908475164987843,
+      "rps": 192.58618870218183,
+      "p95_ms": 10000.0
+    }
+  ]
+}

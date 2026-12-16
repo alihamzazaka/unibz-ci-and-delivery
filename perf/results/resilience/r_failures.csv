@@ -1,0 +1,66 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2030-10-08&to=2030-10-10', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-08-31&to=2032-09-02', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-07-07&to=2038-07-09', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/loans,LocustBadStatusCode(code=503),1600,2026-12-16T08:02:36Z,2026-12-16T08:03:40Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-02-19&to=2034-02-21', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-10-05&to=2036-10-07', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-05-09&to=2038-05-11', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-04-15&to=2039-04-17', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-05-20&to=2033-05-22', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-06-19&to=2032-06-21', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment,LocustBadStatusCode(code=503),1756,2026-12-16T08:00:36Z,2026-12-16T08:01:38Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-02-21&to=2033-02-23', 0, original=timed out)",1,2026-12-16T08:00:46Z,2026-12-16T08:00:46Z
+GET,GET /api/equipment,"RetriesExceeded('http://gateway:8080/api/equipment', 0, original=timed out)",113,2026-12-16T08:00:46Z,2026-12-16T08:00:55Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-05-18&to=2038-05-20', 0, original=timed out)",1,2026-12-16T08:00:52Z,2026-12-16T08:00:52Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2037-02-27&to=2037-03-01', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-07-20&to=2036-07-22', 0, original=timed out)",1,2026-12-16T08:00:50Z,2026-12-16T08:00:50Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-08-02&to=2032-08-04', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-04-13&to=2031-04-15', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+POST,POST /api/loans/{id}/cancel,LocustBadStatusCode(code=503),1,2026-12-16T08:02:36Z,2026-12-16T08:02:36Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-08-17&to=2031-08-19', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-08-03&to=2031-08-05', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-02-08&to=2034-02-10', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-10-04&to=2034-10-06', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-04-30&to=2039-05-02', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-08-29&to=2038-08-31', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-04-30&to=2032-05-02', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+POST,POST /api/loans,LocustBadStatusCode(code=503),1031,2026-12-16T08:00:36Z,2026-12-16T08:03:40Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-04-05&to=2039-04-07', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-03-11&to=2039-03-13', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2037-08-07&to=2037-08-09', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-04-25&to=2038-04-27', 0, original=timed out)",1,2026-12-16T08:00:53Z,2026-12-16T08:00:53Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-04-13&to=2036-04-15', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-03-06&to=2033-03-08', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-07-31&to=2036-08-02', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-02-17&to=2039-02-19', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-04-21&to=2039-04-23', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-06-01&to=2036-06-03', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-11-10&to=2038-11-12', 0, original=timed out)",1,2026-12-16T08:00:49Z,2026-12-16T08:00:49Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-06-21&to=2031-06-23', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-04-19&to=2034-04-21', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2030-10-16&to=2030-10-18', 0, original=timed out)",1,2026-12-16T08:00:51Z,2026-12-16T08:00:51Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-06-09&to=2033-06-11', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-07-29&to=2038-07-31', 0, original=timed out)",1,2026-12-16T08:00:46Z,2026-12-16T08:00:46Z
+POST,POST /api/loans,"RetriesExceeded('http://gateway:8080/api/loans', 0, original=timed out)",35,2026-12-16T08:02:46Z,2026-12-16T08:02:52Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2037-04-20&to=2037-04-22', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-10-22&to=2033-10-24', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-09-08&to=2032-09-10', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-10-12&to=2034-10-14', 0, original=timed out)",1,2026-12-16T08:00:46Z,2026-12-16T08:00:46Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-11-22&to=2033-11-24', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-03-27&to=2036-03-29', 0, original=timed out)",1,2026-12-16T08:00:52Z,2026-12-16T08:00:52Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-03-03&to=2036-03-05', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-05-17&to=2038-05-19', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2037-12-16&to=2037-12-18', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-10-08&to=2039-10-10', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2037-03-13&to=2037-03-15', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-09-07&to=2039-09-09', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-01-21&to=2031-01-23', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-03-06&to=2034-03-08', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-10-27&to=2031-10-29', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-09-30&to=2032-10-02', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-09-21&to=2036-09-23', 0, original=timed out)",1,2026-12-16T08:00:48Z,2026-12-16T08:00:48Z
+GET,GET /api/loans,"RetriesExceeded('http://gateway:8080/api/loans', 0, original=timed out)",104,2026-12-16T08:02:46Z,2026-12-16T08:02:51Z
+GET,GET /api/equipment/search,LocustBadStatusCode(code=503),921,2026-12-16T08:00:36Z,2026-12-16T08:01:38Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-05-18&to=2034-05-20', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-10-04&to=2038-10-06', 0, original=timed out)",1,2026-12-16T08:00:47Z,2026-12-16T08:00:47Z

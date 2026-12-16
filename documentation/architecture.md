@@ -85,6 +85,9 @@ each other and write into their logs.
 | loan-service | `loans.db` (`loan-data`) | `loan`, `outbox` (events not yet sent), `removed_equipment` (items released for removal) | nothing; asks the equipment-service directly |
 
 A service never opens the other one's file; each volume is mounted into one container only.
+Both databases use SQLite's write-ahead log (checkpoint 8), so reading never waits for a write;
+with the default rollback journal, every commit locked out all readers, which limited the loan-service
+under load ([performance.md](performance.md)).
 Tables of earlier versions that a service no longer owns (checkpoint 5's `equipment_copy`, the
 equipment-service's old `outbox`) are dropped when it starts, so an upgraded database holds only
 the service's own data too.
@@ -126,6 +129,10 @@ a timeout or a 5xx answer they are tried once more (not when the host name is un
 i.e. the container is stopped). Then the API answers **503 with an explanation, and
 changes nothing**: no loan is saved, no item is removed. The call is made outside the
 database transaction, so no lock is held while waiting for the network.
+*Bulkhead* (checkpoint 8): at most 10 requests wait for the other service at the same time; a further
+request gets the same 503 at once. Each service runs its endpoints on one pool of 40 threads, so without
+this limit a slow (not stopped) service took all of them, and requests that do not need it failed too.
+The load test found this at 5,000 users ([performance.md](performance.md)).
 
 **Removing while creating**: the loan-service records an item it released for removal in
 `removed_equipment`, in the same transaction, and `create_loan` refuses (404) a loan for such an
@@ -142,7 +149,8 @@ down. Nothing is lost and duplicates do no harm:
 
 * *Transactional outbox* – the event is written to `outbox` in the **same transaction** as
   the loan. A worker sends it to RabbitMQ (publisher confirms, `mandatory`) and only then
-  marks it as sent. If RabbitMQ is down, loans can still be created; the events wait.
+  marks it as sent, one commit per batch of up to 100 events. If RabbitMQ is down, loans can
+  still be created; the events wait.
 * *Ack after commit* – the equipment-service acknowledges a message only after
   `booking_copy` was updated. After a temporary database error the message goes back into the
   queue and is tried again; only a message that can never be processed goes to `lending.dead-letter`.
@@ -150,7 +158,8 @@ down. Nothing is lost and duplicates do no harm:
   is only updated by a newer version, so a redelivered or late event is ignored.
 
 **Eventual consistency**: the search may show an item as free for a few milliseconds after
-it was loaned (longer only while RabbitMQ or the equipment-service is down). This affects
+it was loaned (longer while RabbitMQ or the equipment-service is down, or while the equipment-service
+is overloaded: the load test measured how long, see [performance.md](performance.md)). This affects
 only the search; the overlap rule is checked by the loan-service on its own data, and the
 removal check asks the loan-service directly, so both are always exact.
 

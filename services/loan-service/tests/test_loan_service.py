@@ -3,6 +3,7 @@ so this service can be built and tested without the other one (cd services/loan-
 import json
 import socket
 import sqlite3
+import threading
 from contextlib import closing
 
 import httpx
@@ -147,6 +148,17 @@ def test_equipment_service_down_gives_503_and_saves_nothing(client, equipment):
     assert loan(client, 1, "2030-01-01", "2030-01-02").status_code == 201   # works again when it is back
 
 
+
+def test_bulkhead_refuses_at_once_when_too_many_wait_for_the_equipment_service(client, equipment, monkeypatch):
+    # all slots taken by requests still waiting for a slow equipment-service
+    monkeypatch.setattr(equipment_client, "slots", threading.BoundedSemaphore(1))
+    equipment_client.slots.acquire()
+    r = loan(client, 1, "2030-01-01", "2030-01-02")
+    assert r.status_code == 503 and equipment.calls == []        # refused without asking (no thread waits)
+    assert client.get("/loans").status_code == 200                # what does not need it keeps working
+    equipment_client.slots.release()
+    assert loan(client, 1, "2030-01-01", "2030-01-02").status_code == 201
+
 def test_a_stopped_equipment_service_is_not_asked_twice(client, equipment):
     equipment.gone = True
     assert loan(client, 1, "2030-01-01", "2030-01-02").status_code == 503
@@ -193,6 +205,27 @@ def test_outbox_keeps_events_until_the_broker_takes_them(client):
     sent = []
     assert events.drain_outbox(store, lambda key, body, headers: sent.append(key)) == 1
     assert sent == ["loan.created"] and events.pending(store) == 0
+
+
+def test_outbox_marks_the_events_sent_before_a_failure(client):
+    for day in ("01", "05", "09"):
+        assert loan(client, 1, f"2030-01-{day}", f"2030-01-{day}").status_code == 201
+    sent = []
+
+    def broker_fails_on_the_third(key, body, headers):
+        if len(sent) == 2:
+            raise ConnectionError("broker down")
+        sent.append(key)
+
+    with pytest.raises(ConnectionError):
+        events.drain_outbox(store, broker_fails_on_the_third)
+    assert events.pending(store) == 1                       # only the third is sent again
+
+
+def test_database_uses_a_write_ahead_log(client):
+    # readers do not wait for writers (documentation/performance.md)
+    with store.connect() as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
 # ---------- internal API used by the equipment-service ----------
