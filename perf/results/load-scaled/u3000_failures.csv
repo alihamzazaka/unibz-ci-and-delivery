@@ -1,0 +1,2 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,POST /api/loans,LocustBadStatusCode(code=503),18,2026-12-16T11:34:08Z,2026-12-16T11:34:58Z

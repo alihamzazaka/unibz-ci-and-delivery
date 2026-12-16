@@ -31,6 +31,9 @@ A Locust load test ([`perf/`](perf/)) measured 10 to 5,000 concurrent users. The
 (95 % of requests within 1 s, under 1 % failed; about 560 requests/s), up from 300 before two bottlenecks were found
 and fixed: SQLite locking in the loan-service, and an overloaded service blocking the other one through a direct call.
 It also covers resilience (one service stopped at a time under load), observability (traces) and modularity.
+After the submission the system was pushed further (section 6 of the report): with several worker processes per
+service and four more fixes it handles **3,000 users** within the same target, up to 5,000 with under 0.1 % failed,
+and at most about 5,200 successful requests/s. The limit now is the loan-service's SQLite database (one write at a time).
 All charts come from the notebook [`perf/analysis.ipynb`](perf/analysis.ipynb):
 
 ```bash
@@ -108,6 +111,7 @@ cd services/loan-service && pip install -r requirements.txt pytest && pytest
 
 Notes
 - Port 8010 busy? `API_PORT=9000 docker compose up -d` (PowerShell: `$env:API_PORT=9000` first), then use http://localhost:9000/.
+- More capacity: each service runs 2 worker processes; `EQUIPMENT_WORKERS=6 LOAN_WORKERS=12 docker compose up -d` (PowerShell: set `$env:EQUIPMENT_WORKERS` and `$env:LOAN_WORKERS` first) is the split that served the most users in the load test.
 - Each service stores its data in its own SQLite file and named volume: `equipment-data`
   (`equipment.db`) and `loan-data` (`loans.db`); RabbitMQ's queues are in `rabbitmq-data`. They survive
   `down`/`up`, restarts and image rebuilds. Only `down -v` deletes them.

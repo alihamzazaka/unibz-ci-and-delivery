@@ -1,0 +1,34 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-11-29&to=2039-12-01', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2030-02-16&to=2030-02-18', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-03-11&to=2036-03-13', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-06-30&to=2039-07-02', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2035-03-18&to=2035-03-20', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-02-22&to=2031-02-24', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-01-19&to=2039-01-21', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-12-06&to=2032-12-08', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment,"RetriesExceeded('http://gateway:8080/api/equipment', 0, original=timed out)",163,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-01-11&to=2034-01-13', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-04-14&to=2039-04-16', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-10-13&to=2032-10-15', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2031-08-31&to=2031-09-02', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2035-06-25&to=2035-06-27', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2030-10-07&to=2030-10-09', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2030-08-13&to=2030-08-15', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-12-23&to=2036-12-25', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-07-19&to=2033-07-21', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+POST,POST /api/loans,LocustBadStatusCode(code=503),29549,2026-12-16T11:41:05Z,2026-12-16T11:42:05Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-08-13&to=2036-08-15', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-02-06&to=2034-02-08', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2039-03-19&to=2039-03-21', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2038-08-22&to=2038-08-24', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2037-09-11&to=2037-09-13', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2037-03-10&to=2037-03-12', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-05-21&to=2034-05-23', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-10-22&to=2032-10-24', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2032-11-13&to=2032-11-15', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2034-06-26&to=2034-06-28', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-05-01&to=2036-05-03', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-07-15&to=2033-07-17', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2033-03-27&to=2033-03-29', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z
+GET,GET /api/equipment/search,"RetriesExceeded('http://gateway:8080/api/equipment/search?from=2036-04-11&to=2036-04-13', 0, original=timed out)",1,2026-12-16T11:41:15Z,2026-12-16T11:41:15Z

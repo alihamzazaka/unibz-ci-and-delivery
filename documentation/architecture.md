@@ -76,6 +76,9 @@ only be called inside the Docker network. Every response carries an `X-Trace-ID`
 Jaeger, see [tracing.md](tracing.md)) and an `X-Service` header
 naming the container that answered, and an `X-Request-ID` that the services pass on to
 each other and write into their logs.
+The gateway keeps its connections to the two services open and reuses them, with a new one after
+every 100 requests, so the requests spread over all of a service's worker processes (below). Opening a
+connection per request ran out of local ports under load ([performance.md](performance.md), section 6).
 
 ## Data ownership: one database per service
 
@@ -88,6 +91,14 @@ A service never opens the other one's file; each volume is mounted into one cont
 Both databases use SQLite's write-ahead log (checkpoint 8), so reading never waits for a write;
 with the default rollback journal, every commit locked out all readers, which limited the loan-service
 under load ([performance.md](performance.md)).
+
+**Worker processes.** Each service runs several uvicorn worker processes on its one database file
+(`WEB_CONCURRENCY`; `EQUIPMENT_WORKERS` and `LOAN_WORKERS` in `docker-compose.yml`, 2 each by default),
+because one Python process uses at most about one core. Within a process, write transactions take turns
+on a lock, so they do not sleep in SQLite's busy wait. Each equipment-service process consumes loan events
+from the same queue. In the loan-service only the process holding a file lock sends the outbox's events;
+the others stand by and one takes over if it ends. Lists are built as JSON by SQLite in one value.
+Measurements and reasons: [performance.md](performance.md), section 6.
 Tables of earlier versions that a service no longer owns (checkpoint 5's `equipment_copy`, the
 equipment-service's old `outbox`) are dropped when it starts, so an upgraded database holds only
 the service's own data too.

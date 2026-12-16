@@ -48,6 +48,9 @@ services:
     environment:
       <<: *backend-env
       LOAN_SERVICE_URL: http://loan-service:8000            # direct calls, only when an item is removed
+      # worker processes (uvicorn reads WEB_CONCURRENCY): one Python process uses at most about one
+      # core (documentation/performance.md); each process consumes loan events from the same queue
+      WEB_CONCURRENCY: ${EQUIPMENT_WORKERS:-2}
     volumes:
       - equipment-data:/data       # equipment.db: equipment + booking_copy
 
@@ -58,6 +61,8 @@ services:
     environment:
       <<: *backend-env
       EQUIPMENT_SERVICE_URL: http://equipment-service:8000  # direct calls, only when a loan is created
+      # worker processes, as above; one of them sends the outbox's events (loan_service/events.py)
+      WEB_CONCURRENCY: ${LOAN_WORKERS:-2}
     volumes:
       - loan-data:/data            # loans.db: loan + outbox
 

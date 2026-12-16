@@ -60,7 +60,11 @@ ITEMS = 20
 TRACE_WINDOWS = 10
 TRACES_PER_WINDOW = {"gateway": 25, "equipment-service": 20, "loan-service": 20}     # up to 650 traces
 
-ENV = {**os.environ, **PORTS}
+# Worker processes per service (docker-compose.yml): the best split found on the test computer
+# (24 cores for Docker); another split can be given as environment variables
+WORKERS = {name: os.getenv(name, default) for name, default in (("EQUIPMENT_WORKERS", "6"), ("LOAN_WORKERS", "12"))}
+
+ENV = {**os.environ, **WORKERS, **PORTS}
 
 
 def log(msg: str) -> None:
@@ -217,7 +221,10 @@ def background_cpu(rows: list[dict], start: float, end: float) -> float:
 def locust(name: str, users: int, seconds: int, *extra: str) -> list[str]:
     rate = max(10, users // 10)                       # all users running within 10 s
     return ["docker", "run", "--rm", "--name", f"{PROJECT}-locust", "--network", f"{PROJECT}_default",
-            "--ulimit", "nofile=65536:65536", "-v", f"{PERF}:/mnt/locust", "-w", "/mnt/locust", LOCUST_IMAGE,
+            "--ulimit", "nofile=65536:65536",
+            # thousands of users open many connections; a closed one keeps its local port for 60 s
+            "--sysctl", "net.ipv4.ip_local_port_range=1024 65535", "--sysctl", "net.ipv4.tcp_tw_reuse=1",
+            "-v", f"{PERF}:/mnt/locust", "-w", "/mnt/locust", LOCUST_IMAGE,
             "-f", "locustfile.py", "--headless", "-H", "http://gateway:8080", "-u", str(users), "-r", str(rate),
             "-t", f"{seconds}s", "--csv", f"results/{name}", "--processes", str(LOCUST_PROCESSES),
             "--stop-timeout", "10", "--exit-code-on-error", "0", "--loglevel", "WARNING", *extra]
@@ -308,7 +315,7 @@ def load_test(user_counts: list[int], steady: int, first: bool, folder: str = "l
     previous.update({r["users"]: r for r in runs})
     (out / "runs.json").write_text(json.dumps({
         "locust_image": LOCUST_IMAGE, "locust_processes": LOCUST_PROCESSES, "steady_seconds": steady,
-        "items": ITEMS, "runs": [previous[u] for u in sorted(previous)]}, indent=2))
+        "items": ITEMS, "workers": {k: int(v) for k, v in WORKERS.items()}, "runs": [previous[u] for u in sorted(previous)]}, indent=2))
 
 
 def health(service: str) -> dict:
@@ -330,8 +337,8 @@ def running_users(history: Path) -> int:
     return int(lines[-1].split(",")[1]) if len(lines) > 1 else 0
 
 
-def resilience_test(users: int = 200, first: bool = True, phase: int = 60) -> None:
-    out = RESULTS / "resilience"
+def resilience_test(users: int = 200, first: bool = True, phase: int = 60, folder: str = "resilience") -> None:
+    out = RESULTS / folder
     out.mkdir(parents=True, exist_ok=True)
     reset_stack(first)
     plan = [(1, "stop", "equipment-service"), (2, "start", "equipment-service"),
@@ -343,7 +350,7 @@ def resilience_test(users: int = 200, first: bool = True, phase: int = 60) -> No
     log(f"resilience: {users} users for {duration} s; stopping and starting one service at a time")
     stats = DockerStats()
     stats.start()
-    proc = subprocess.Popen(locust("resilience/r", users, duration + 20, "--csv-full-history", "--only-summary"),
+    proc = subprocess.Popen(locust(f"{folder}/r", users, duration + 20, "--csv-full-history", "--only-summary"),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_until(lambda: running_users(out / "r_stats_history.csv") >= users, "all Locust users to run")
     started = time.time()                         # the plan counts from here: every user is running
@@ -396,6 +403,8 @@ def main() -> None:
                    help="measure only while other containers use fewer CPU cores than this (default 0.5)")
     p.add_argument("--keep", action="store_true", help="keep the lending-perf stack running at the end")
     p.add_argument("--out", default="load", help="load test: folder under perf/results/ (default: load)")
+    p.add_argument("--resilience-out", default="resilience",
+                   help="resilience test: folder under perf/results/ (default: resilience)")
     args = p.parse_args()
     global WAIT_FOR_QUIET, QUIET_CORES
     WAIT_FOR_QUIET, QUIET_CORES = not args.busy_ok, args.quiet_cores
@@ -406,7 +415,7 @@ def main() -> None:
             load_test(args.users, args.steady, first, args.out)
             first = False
         if not args.skip_resilience:
-            resilience_test(first=first, phase=args.phase)
+            resilience_test(first=first, phase=args.phase, folder=args.resilience_out)
     finally:
         if not args.keep:
             compose("down", "-v", "--remove-orphans", check=False)

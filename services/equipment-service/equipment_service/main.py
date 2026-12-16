@@ -106,6 +106,16 @@ def health():
 
 
 COLUMNS = "id, name, description"
+EQUIPMENT_JSON = "json_object(" + ", ".join(f"'{c}', {c}" for c in COLUMNS.split(", ")) + ")"   # see _json_list
+
+
+def _json_list(conn, query: str, params: tuple = ()) -> Response:
+    """The items the query finds, as the JSON list the API answers, built by SQLite as one value.
+    Python's sqlite3 lets go of the interpreter lock (GIL) and takes it back for every row it reads;
+    these lists are the most frequent requests, and with dozens of request threads waiting for that
+    lock, reading row by row made them slow under load (checkpoint 8, documentation/performance.md)."""
+    body = conn.execute(f"SELECT json_group_array({EQUIPMENT_JSON} ORDER BY id) FROM ({query})", params).fetchone()[0]
+    return Response(body, media_type="application/json")
 
 
 def _equipment_or_404(conn, eid: int):
@@ -118,7 +128,7 @@ def _equipment_or_404(conn, eid: int):
 @app.get("/equipment", response_model=list[Equipment], tags=["equipment"], summary="List equipment")
 def list_equipment():
     with store.connect() as conn:
-        return [dict(r) for r in conn.execute(f"SELECT {COLUMNS} FROM equipment ORDER BY id")]
+        return _json_list(conn, "SELECT * FROM equipment ORDER BY id")
 
 
 @app.get("/equipment/search", response_model=list[Equipment], tags=["equipment"],
@@ -134,14 +144,10 @@ def search_equipment(
     if date_to < date_from:
         raise HTTPException(422, "'to' must be on or after 'from'")
     with store.connect() as conn:
-        rows = conn.execute(
-            f"""SELECT {COLUMNS} FROM equipment e WHERE NOT EXISTS (
+        return _json_list(conn, """SELECT * FROM equipment e WHERE NOT EXISTS (
                  SELECT 1 FROM booking_copy b WHERE b.equipment_id = e.id AND b.status = 'active'
                    AND b.date_from <= ? AND ? <= b.date_to)
-               ORDER BY e.id""",
-            (date_to.isoformat(), date_from.isoformat()),
-        )
-        return [dict(r) for r in rows]
+               ORDER BY e.id""", (date_to.isoformat(), date_from.isoformat()))
 
 
 @app.get("/equipment/{eid}", response_model=Equipment, tags=["equipment"], summary="Get one item",

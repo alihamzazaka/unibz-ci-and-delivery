@@ -1,0 +1,89 @@
+{
+  "locust_image": "locustio/locust:2.48.0",
+  "locust_processes": 8,
+  "steady_seconds": 60,
+  "items": 20,
+  "workers": {
+    "EQUIPMENT_WORKERS": 6,
+    "LOAN_WORKERS": 12
+  },
+  "runs": [
+    {
+      "users": 1000,
+      "started": 1797420624.0,
+      "ended": 1797420698.6,
+      "traces_exported": 419,
+      "other_containers_cpu": 0.38,
+      "requests": 66545,
+      "error_rate": 0.0,
+      "rps": 1077.3224168969016,
+      "p95_ms": 44.0
+    },
+    {
+      "users": 2000,
+      "started": 1797420730.3,
+      "ended": 1797420805.7,
+      "traces_exported": 365,
+      "other_containers_cpu": 0.34,
+      "requests": 129269,
+      "error_rate": 0.0,
+      "rps": 2049.1392358166813,
+      "p95_ms": 180.0
+    },
+    {
+      "users": 3000,
+      "started": 1797420837.8,
+      "ended": 1797420913.6,
+      "traces_exported": 311,
+      "other_containers_cpu": 0.4,
+      "requests": 171528,
+      "error_rate": 0.00010493913530152512,
+      "rps": 2816.0686182025343,
+      "p95_ms": 770.0
+    },
+    {
+      "users": 4000,
+      "started": 1797420946.6,
+      "ended": 1797421022.2,
+      "traces_exported": 326,
+      "other_containers_cpu": 0.44,
+      "requests": 184761,
+      "error_rate": 0.0002814446771775429,
+      "rps": 3031.5310161668017,
+      "p95_ms": 2100.0
+    },
+    {
+      "users": 5000,
+      "started": 1797421042.7,
+      "ended": 1797421118.6,
+      "traces_exported": 357,
+      "other_containers_cpu": 0.35,
+      "requests": 186496,
+      "error_rate": 0.0007024279341111874,
+      "rps": 3054.486416952432,
+      "p95_ms": 3800.0
+    },
+    {
+      "users": 7500,
+      "started": 1797421139.0,
+      "ended": 1797421215.7,
+      "traces_exported": 124,
+      "other_containers_cpu": 0.29,
+      "requests": 354736,
+      "error_rate": 0.07373088719498444,
+      "rps": 5590.219396431193,
+      "p95_ms": 680.0
+    },
+    {
+      "users": 10000,
+      "started": 1797421254.2,
+      "ended": 1797421330.6,
+      "traces_exported": 119,
+      "other_containers_cpu": 0.33,
+      "requests": 331193,
+      "error_rate": 0.0898056420274583,
+      "rps": 5505.067410252255,
+      "p95_ms": 1500.0
+    }
+  ]
+}

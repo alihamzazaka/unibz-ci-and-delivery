@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from datetime import date
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Path, Query, Request
+from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
 from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -50,6 +50,10 @@ class Loan(LoanIn):
         "date_from": "2027-01-10", "date_to": "2027-01-15", "status": "active"}]})
     id: int
     status: str = Field(description="`active` or `cancelled`", examples=["active"])
+
+
+# a loan as the API shows it (not its version), built as JSON by SQLite: see list_loans
+LOAN_JSON = "json_object(" + ", ".join(f"'{f}', {f}" for f in Loan.model_fields) + ")"
 
 
 class Error(BaseModel):
@@ -119,7 +123,9 @@ tracing.instrument(app)   # after the middleware above, so it runs inside the re
 @app.get("/health", include_in_schema=False)
 def health():
     publisher = getattr(app.state, "publisher", None)
-    broker = "disabled" if publisher is None else "connected" if publisher.connected else "reconnecting"
+    # standby: another worker process of this service sends the events (events.py)
+    broker = ("disabled" if publisher is None else "connected" if publisher.connected
+              else "standby" if publisher.standby else "reconnecting")
     return {"status": "ok", "service": SERVICE, "broker": broker, "outbox_pending": events.pending(store)}
 
 
@@ -150,9 +156,15 @@ def _event(conn, kind: str, loan: dict, request: Request) -> None:
 
 @app.get("/loans", response_model=list[Loan], tags=["loans"], summary="List loans")
 def list_loans(include_cancelled: bool = Query(False, description="Also return cancelled loans")):
-    sql = "SELECT * FROM loan" + ("" if include_cancelled else " WHERE status = 'active'") + " ORDER BY id"
+    # The most frequent request, and its answer grows with the number of loans. SQLite builds the
+    # whole JSON list and returns it as one value: Python's sqlite3 lets go of the interpreter lock
+    # (GIL) and takes it back for every row it reads, and with dozens of request threads waiting for
+    # that lock a list of a thousand loans took seconds under load (checkpoint 8,
+    # documentation/performance.md). The JSON has exactly the fields of the Loan model.
+    where = "" if include_cancelled else "WHERE status = 'active'"
     with store.connect() as conn:
-        return [dict(r) for r in conn.execute(sql)]
+        body = conn.execute(f"SELECT json_group_array({LOAN_JSON} ORDER BY id) FROM loan {where}").fetchone()[0]
+    return Response(body, media_type="application/json")
 
 
 @app.get("/loans/{lid}", response_model=Loan, tags=["loans"], summary="Get one loan", responses={**E404_LOAN})

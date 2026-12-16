@@ -3,6 +3,7 @@ so this service can be built and tested without the other one (cd services/loan-
 import json
 import socket
 import sqlite3
+import sys
 import threading
 from contextlib import closing
 
@@ -193,6 +194,12 @@ def test_every_change_is_published_with_a_growing_version(client):
     assert outbox()[1][1]["date_to"] == "2030-01-06"
 
 
+def test_list_shows_the_fields_of_a_loan(client):
+    # the list is sent without going through the Loan model: it must still look exactly like one
+    lid = loan(client, 1, "2030-01-01", "2030-01-02").json()["id"]
+    assert client.get("/loans").json() == [client.get(f"/loans/{lid}").json()]
+    assert set(client.get("/loans").json()[0]) == set(main.Loan.model_fields)
+
 def test_outbox_keeps_events_until_the_broker_takes_them(client):
     loan(client, 1, "2030-01-01", "2030-01-02")
 
@@ -226,6 +233,25 @@ def test_database_uses_a_write_ahead_log(client):
     # readers do not wait for writers (documentation/performance.md)
     with store.connect() as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the publisher lock uses fcntl (Linux, as in Docker)")
+def test_only_one_worker_process_sends_the_events(tmp_path, monkeypatch):
+    # with several worker processes each starts a publisher; one holds the lock, the others stand by
+    # (two publishers in one process take the same file lock the way two processes would)
+    monkeypatch.setattr(events, "STANDBY_RETRY_SECONDS", 0.05)
+    db = Database(str(tmp_path / "loans.db"))
+    first, second = events.Publisher("amqp://unused", db), events.Publisher("amqp://unused", db)
+    assert first._take_turn() and not first.standby
+    waiting = threading.Thread(target=second._take_turn)
+    waiting.start()
+    waiting.join(0.3)
+    assert waiting.is_alive() and second.standby            # the second one waits
+    first._lock_file.close()                                # the first process ends
+    waiting.join(2)
+    assert not waiting.is_alive() and not second.standby    # the second one took over
+    second.stopping.set()
+    second._lock_file.close()
 
 
 # ---------- internal API used by the equipment-service ----------

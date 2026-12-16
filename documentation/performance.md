@@ -8,6 +8,7 @@
 | What limits it? | Now: the **equipment-service**, one Python process at full CPU (about 1.4 cores). Before the fixes: the **loan-service's database locks**. |
 | Observability: can we follow a click? | **Yes.** 94–100 % of the sampled traces are complete. A new loan is one trace through the gateway, both services and RabbitMQ, and the traces located both bottlenecks. |
 | Resilience: one service stopped? | **The rest keeps working, and everything recovers after the restart.** Nothing is lost, and the copy matches the loans exactly. |
+| Pushed further after the submission (section 6) | **3,000 concurrent users** within the same target (about 2,800 requests/s), up to **5,000 users with under 0.1 % failed**, and at most **about 5,200 successful requests/s** (at 7,500 users). Five more bottlenecks were fixed, starting with several worker processes per service. The limit now: the loan-service's SQLite database, which takes one write at a time. |
 | Modularity | **Good.** Each service has its own code, image, tests and database. They meet in only two places: one direct call each way, and the loan events with their contract. Both fixes stayed inside the service that needed them. |
 
 Everything below comes from the notebook [`perf/analysis.ipynb`](../perf/analysis.ipynb), which draws every chart and table from
@@ -136,7 +137,7 @@ milliseconds per request. **From 750 users on, the equipment-service increasingl
 CPU confirms it. The equipment-service reaches about 1.4 cores at 750 users and stays there, the limit of one Python
 process. All other containers stay below 0.5 cores, and memory stays below 200 MiB per container.
 
-**Next steps, not done here:**
+**Next steps** (the first was done after the submission, section 6):
 * Run the equipment-service with several worker processes (`uvicorn --workers N`). The write-ahead log allows several
   processes on one SQLite file, and the event consumer may run once per process, because events are idempotent.
 * Or cache the equipment list, which changes rarely.
@@ -210,7 +211,7 @@ Measured from the source code (notebook section 7):
 
 | | equipment-service | loan-service |
 |---|---|---|
-| lines of code / of tests / tests | 590 / 285 / 17 | 659 / 330 / 26 |
+| lines of code / of tests / tests | 625 / 285 / 17 | 737 / 356 / 28 |
 | own Dockerfile, dependencies, database | yes, `equipment.db` | yes, `loans.db` |
 | imports the other service's code / opens its database | no / no | no / no |
 | direct HTTP calls to the other service | 1 (may the item be removed?) | 1 (does the item exist?) |
@@ -227,7 +228,72 @@ Measured from the source code (notebook section 7):
   * creating a loan needs the equipment-service (a deliberate choice: the answer must be current);
   * the search depends on the loan events for its copy, so it lags when the events lag (section 2).
 
-## 6. Files
+(The numbers are from the current code, including the changes of section 6; as submitted, the services had 590 and
+659 lines of code and 17 and 26 tests. The changes of section 6 also stayed inside each service and the gateway.)
+
+## 6. After the submission: pushing to the most users
+
+After the submission the system was pushed further with the same workload, runner and target: measure, find what
+limits, fix it, measure again. The tools that found each limit: CPU per container (`docker stats`), the stacks of the
+busy Python processes ([py-spy](https://github.com/benfred/py-spy) attached to a running worker), and the gateway's
+error log.
+
+| # | What limited | Change | Where |
+|---|---|---|---|
+| 1 | One Python process per service uses at most about one core | **Several worker processes per service** (`WEB_CONCURRENCY`, set by `EQUIPMENT_WORKERS` / `LOAN_WORKERS`). Only one loan-service process sends the outbox's events (it holds a file lock; the others stand by and one takes over if it ends). The processes set up the database file one at a time (all at once got "database is locked") | `docker-compose.yml`, `loan_service/events.py`, `*/db.py` |
+| 2 | The gateway opened a new connection for every request; above about 470 requests/s per service it ran out of local ports (`connect() failed (99: Address not available)`) and answered 503 | The gateway **keeps its connections to the services open** (upstream keepalive) and opens a new one after every 100 requests, so the load spreads over all worker processes | `gateway/default.conf` |
+| 3 | Listing the loans and checking for overlaps read the whole `loan` table, which keeps every loan ever made | Two **indexes** (active loans; loans per item) | `loan_service/db.py` |
+| 4 | Lists were slow when many threads ran: Python's `sqlite3` gives up and takes back the interpreter lock (GIL) for every row. A list of 1,400 loans took seconds, and the waiting threads used 130 % CPU per process without progress | SQLite builds the **whole JSON list as one value** (`json_group_array`), one row for Python to read | `GET /loans`, `GET /equipment`, `GET /equipment/search` |
+| 5 | Writes queued: SQLite has one write lock, and a writer that finds it taken sleeps and polls (up to 100 ms per try), so the lock stood unused between the waiting threads | **One writer at a time per process** (a Python lock that wakes the next writer at once), and `synchronous=NORMAL` (with the write-ahead log the disk is synced at checkpoints, not at every commit) | `*/db.py` |
+| 6 | From 7,500 users on, Locust itself ran out of local ports | A wider port range for the Locust container | `perf/run_load_test.py` |
+
+**Tried and dropped** (measured worse): a file lock that lets one *process* at a time write (the process holding it
+waited for its own interpreter lock while all others waited for it); 12 instead of 40 threads per process; 12
+equipment-service processes (unsteady: more processes reading while the event consumers write). The best split on this
+computer was **6 equipment-service and 12 loan-service processes**, the default of `run_load_test.py`; the normal
+`docker compose up` starts 2 of each (18 processes take about 1.5 GiB of memory).
+
+**Result** ([`perf/results/load-scaled/`](../perf/results/load-scaled/), notebook section 8). Each cell: successful
+requests per second / 95th percentile / failed. **Bold** = within the target.
+
+| users | as submitted | scaled out |
+|---:|---|---|
+| 1,000 | 562 / 1,700 ms / 0.0 % | **1,077 / 44 ms / 0.0 %** |
+| 2,000 | 555 / 5,100 ms / 0.1 % | **2,049 / 180 ms / 0.0 %** |
+| 3,000 | – | **2,816 / 770 ms / 0.0 %** |
+| 4,000 | – | 3,031 / 2,100 ms / 0.0 % |
+| 5,000 | – | 3,052 / 3,800 ms / 0.1 % |
+| 7,500 | – | 5,178 / 680 ms / 7.4 % |
+| 10,000 | – | 5,011 / 1,500 ms / 9.0 % |
+
+![Scaled out vs. as submitted](../perf/results/charts/scaled-vs-submitted.png)
+
+* **Capacity: 3,000 users** (4 times the 750 as submitted), with 2,816 successful requests/s.
+* **Up to 5,000 users nothing breaks** (at most 0.1 % failed), but the answers get slower. The limit is the
+  **loan-service's database**: SQLite takes one write at a time, and the system reaches about 500 writes per second
+  (new loans and cancellations). At 5,000 users a new loan takes 8 s (95th percentile), while the equipment requests
+  still answer within 65 ms.
+* **From 7,500 users on, the equipment-service is at its limit** too (about 8 cores for its 6 processes). Its answers
+  to the loan-service's checks get slower, and the **bulkhead** refuses new loans at once with 503: these are all of
+  the 7–9 % failed requests. Because fewer loans are written, everything else gets faster again (95th percentile 0.7 s
+  at 7,500 users), and the system serves its most requests: **about 5,200 per second**. It sheds the expensive
+  operation instead of falling over.
+* **Resilience is unchanged** ([`perf/results/resilience-scaled/`](../perf/results/resilience-scaled/), 200 users).
+  While one container is stopped, the requests that do not need it keep working (0 % failed). After the restart all
+  checks pass: the outbox and the queue are empty, the copy matches the loans, and a new loan gets 201. Starting 6 or 12
+  processes takes a few seconds longer than one: failures end about 19–21 s after the start instead of 15–18 s.
+* **Observability** still works: 94–100 % of the sampled traces are complete up to 7,500 users. At 10,000 users
+  only 36 % are: spans get lost under that load (not investigated further).
+
+**How far this goes.** The limit is SQLite: one database file, one writer at a time. Going further needs a database
+server (for example PostgreSQL), which would also let each service run as several containers. The numbers depend on
+the computer (Docker Desktop on Windows, 24 cores for Docker) and vary more from run to run than at lower load. The
+table is one run of the final configuration, with every step started while the computer was otherwise quiet.
+
+**Users tested after the submission:** 1,000, 2,000, 3,000, 4,000, 5,000, 7,500 and 10,000, plus trial runs of the
+intermediate versions (not kept).
+
+## 7. Files
 
 | File | What |
 |---|---|
@@ -236,4 +302,5 @@ Measured from the source code (notebook section 7):
 | [`perf/analysis.ipynb`](../perf/analysis.ipynb) | all charts and tables, from the raw results |
 | [`perf/results/load/`](../perf/results/load/), [`load-wal/`](../perf/results/load-wal/), [`load-baseline/`](../perf/results/load-baseline/) | per user count: Locust statistics and failures, `docker stats` samples, Jaeger traces; `runs.json` |
 | [`perf/results/resilience/`](../perf/results/resilience/), [`resilience-baseline/`](../perf/results/resilience-baseline/) | Locust's per-second history, the stop/start times, the checks afterwards |
+| [`perf/results/load-scaled/`](../perf/results/load-scaled/), [`resilience-scaled/`](../perf/results/resilience-scaled/) | the same tests after the submission, scaled out (section 6) |
 | [`perf/results/charts/`](../perf/results/charts/) | the charts shown here |

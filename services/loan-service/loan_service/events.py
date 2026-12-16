@@ -20,6 +20,10 @@ search, so it keeps its own copy, updated from these events (see its loan_events
 * Tracing: publish() stores the trace context of the request in the outbox row; sending the
   event is a PRODUCER span in that trace, and its context goes along in the message headers,
   so the equipment-service's processing joins the same trace (even if the event waited).
+* Several worker processes (WEB_CONCURRENCY): every process writes events to the outbox, but
+  only one sends them, the one holding a file lock; the others stand by and one of them takes
+  over if that process ends (the operating system releases its lock). That process does not see
+  the other processes' commits, so it then looks for new events every 0.2 s.
 """
 import json
 import logging
@@ -34,6 +38,10 @@ from .db import Database
 from .tracing import extract, inject, tracer
 
 EXCHANGE = "lending.events"
+# how often to look for events without a wake-up: rows left from an outage, or with several
+# worker processes the events the other processes wrote
+POLL_SECONDS = 2.0 if int(os.getenv("WEB_CONCURRENCY", "1")) <= 1 else 0.2
+STANDBY_RETRY_SECONDS = 5
 log = logging.getLogger("uvicorn.error")
 logging.getLogger("pika").setLevel(logging.CRITICAL)
 
@@ -91,13 +99,37 @@ class Publisher(threading.Thread):
         self.url, self.store = url, store
         self.stopping = threading.Event()
         self.connected = False
+        self.standby = False        # another worker process sends the events
+        self._lock_file = None
 
     def stop(self) -> None:
         self.stopping.set()
         self.store.committed.set()
         self.join(timeout=5)
+        if self._lock_file:
+            self._lock_file.close()         # releases the lock: another process may take over
+
+    def _take_turn(self) -> bool:
+        """Wait until this process holds the publisher lock (at once if it is the only process).
+        Returns False if the service stops first. Without fcntl (Windows, unit tests): one process."""
+        try:
+            import fcntl
+        except ImportError:
+            return True
+        self._lock_file = open(self.store.path + ".publisher-lock", "a")
+        while not self.stopping.is_set():
+            try:
+                fcntl.flock(self._lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.standby = False
+                return True
+            except BlockingIOError:
+                self.standby = True
+                self.stopping.wait(STANDBY_RETRY_SECONDS)
+        return False
 
     def run(self) -> None:
+        if not self._take_turn():
+            return
         delay = 1.0
         while not self.stopping.is_set():
             try:
@@ -127,8 +159,9 @@ class Publisher(threading.Thread):
 
             cleaned = 0.0
             while not self.stopping.is_set():
-                # wake up after every commit, or every 2 s for events left from an outage
-                self.store.committed.wait(2)
+                # wake up after every commit, or every POLL_SECONDS for events left from an outage
+                # (or written by the other worker processes)
+                self.store.committed.wait(POLL_SECONDS)
                 self.store.committed.clear()
                 try:
                     while drain_outbox(self.store, send):
